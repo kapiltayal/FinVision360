@@ -14,3 +14,9 @@ For signed-in visitors, the pricing actions are plan-aware: Free opens the Snaps
 **Why:** The signup dialog should not prompt an existing account holder to create another account, and paid plans are not yet available for purchase.
 
 **How to apply:** Keep these paths in sync across the plan cards and the pricing page's bottom CTA; do not make a paid CTA appear to activate billing.
+
+The user wants to improve and test the product before working on pricing plans. Stripe is not integrated, and pricing or payment work is deferred until the user says they are ready.
+
+**Why:** The user explicitly prioritized product readiness and testing over pricing-plan work.
+
+**How to apply:** Answer pricing-flow questions as guidance, but do not implement plan selection, subscriptions, Stripe, charges, or pricing enforcement until explicitly requested.
