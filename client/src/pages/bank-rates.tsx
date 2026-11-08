@@ -147,6 +147,13 @@ function formatDate(dateStr: string) {
   });
 }
 
+function formatRateValue(value: string) {
+  const rawValue = value.trim();
+  const numericValue = rawValue.replace(/,/g, "").replace(/%$/, "").trim();
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(numericValue)) return value;
+  return `${Number(numericValue).toFixed(2)}%`;
+}
+
 function RateTable({
   rates,
   onDelete,
@@ -311,7 +318,7 @@ function RateTable({
                 {editingRateId === rate.id ? editInput("rateName", "Product name") : rate.rateName}
               </TableCell>
               <TableCell className="font-bold text-primary">
-                {editingRateId === rate.id ? editInput("rateValue", "Current rate") : rate.rateValue}
+                {editingRateId === rate.id ? editInput("rateValue", "Current rate") : formatRateValue(rate.rateValue)}
               </TableCell>
               <TableCell className="text-xs text-muted-foreground">
                 <span className="flex items-center gap-1 whitespace-nowrap">
