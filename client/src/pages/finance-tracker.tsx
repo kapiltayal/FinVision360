@@ -296,6 +296,16 @@ function dateInputValue(value: unknown, fallback: string): string {
   return match?.[1] ?? fallback;
 }
 
+type NeedWantValue = "need" | "want" | "na";
+
+function normalizeNeedWant(value: unknown): NeedWantValue {
+  if (typeof value !== "string") return "na";
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "need" || normalized === "want" || normalized === "na") return normalized;
+  if (normalized === "n/a") return "na";
+  return "na";
+}
+
 function TransactionDialog({
   open, onOpenChange, initial, onSave, saving, categories, categoriesLoading, categoriesError,
 }: {
@@ -310,7 +320,7 @@ function TransactionDialog({
   const [type, setType] = useState<"income" | "expense">(initial?.type ?? "expense");
   const [subcat, setSubcat] = useState(initial?.subcategory ?? "");
   const [parentCategory, setParentCategory] = useState((initial as any)?.parent_category ?? "");
-  const [nw, setNw] = useState(initial?.needs_want ?? "");
+  const [nw, setNw] = useState<NeedWantValue>(normalizeNeedWant(initial?.needs_want));
   const [recurring, setRecurring] = useState(initial?.is_recurring ?? false);
   const [recurringType, setRecurringType] = useState(initial?.recurring_type ?? "");
   const [recurringFreq, setRecurringFreq] = useState<RecurringFrequency | "">(initial?.recurring_freq ?? "");
@@ -365,7 +375,7 @@ function TransactionDialog({
             </div>
             <div>
               <Label className="text-xs">Type *</Label>
-              <Select value={type} onValueChange={v => { setType(v as any); setSubcat(""); setParentCategory(""); }}>
+              <Select value={type} onValueChange={v => { setType(v as any); setSubcat(""); setParentCategory(""); setNw("na"); }}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="income">Income</SelectItem>
@@ -396,7 +406,7 @@ function TransactionDialog({
                      const selectedCategory = matchingCategories.find(category => category.category === event.target.value);
                      setSubcat(event.target.value);
                      setParentCategory(selectedCategory?.parentCategory ?? "");
-                     if (selectedCategory?.needVsWant) setNw(selectedCategory.needVsWant.toLowerCase());
+                      setNw(normalizeNeedWant(selectedCategory?.needVsWant));
                    }}
                    className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                    aria-label="Category"
@@ -422,7 +432,7 @@ function TransactionDialog({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-xs">Needs / Want</Label>
-              <Select value={nw || "na"} onValueChange={setNw}>
+              <Select value={nw} onValueChange={value => setNw(normalizeNeedWant(value))}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="na">N/A</SelectItem>
@@ -476,7 +486,7 @@ function TransactionDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
             disabled={!canSave || saving}
-            onClick={() => onSave({ date, description: desc, amount, type, subcategory: preserveExistingCategory ? undefined : subcat, parentCategory: preserveExistingCategory ? undefined : parentCategory || undefined, needsWant: nw || null, isRecurring: recurring, recurringType: recurring ? (recurringType || "subscription") : null, recurringFreq: recurring ? recurringFreq || null : null, notes })}
+            onClick={() => onSave({ date, description: desc, amount, type, subcategory: preserveExistingCategory ? undefined : subcat, parentCategory: preserveExistingCategory ? undefined : parentCategory || undefined, needsWant: nw, isRecurring: recurring, recurringType: recurring ? (recurringType || "subscription") : null, recurringFreq: recurring ? recurringFreq || null : null, notes })}
           >
             {saving ? "Saving…" : isEdit ? "Save Changes" : "Add Transaction"}
           </Button>
