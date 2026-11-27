@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "@shared/profile-options";
 import { SIGNUP_DISCOVERY_SOURCES } from "@shared/signup-discovery";
 import { formatSafeApiError } from "./api-logging";
+import { sendNewUserSignupNotification } from "./feedback-email";
 
 function getSignupDiscoverySource(userMetadata: unknown): string | undefined {
   if (!userMetadata || typeof userMetadata !== "object") return undefined;
@@ -12,6 +13,20 @@ function getSignupDiscoverySource(userMetadata: unknown): string | undefined {
     && (SIGNUP_DISCOVERY_SOURCES as readonly string[]).includes(source)
     ? source
     : undefined;
+}
+
+async function sendNewUserSignupNotificationSafely(user: {
+  id: string;
+  email: string | null;
+  fullName: string | null;
+  createdAt: Date;
+}): Promise<void> {
+  try {
+    await sendNewUserSignupNotification(user);
+  } catch (error) {
+    // Email delivery must not prevent a newly created account from signing in.
+    console.error(formatSafeApiError("Signup email notification", error));
+  }
 }
 
 // Node.js < 22 has no native WebSocket — polyfill for @supabase/realtime-js
@@ -63,6 +78,7 @@ export function setupAuth(app: Express) {
           return res.status(400).json({ message: "A valid signup source is required." });
         }
         localUser = await storage.createUserFromSupabase(supabaseUser.id, email, fullName, discoverySource);
+        await sendNewUserSignupNotificationSafely(localUser);
         await storage.upsertRecommendationSettings({
           userId: localUser.id,
           interestEarningThreshold: "200",
@@ -137,6 +153,7 @@ export async function authenticateSupabase(req: any, res: Response, next: NextFu
       const fullName = supabaseUser.user_metadata?.full_name as string | undefined;
       const discoverySource = getSignupDiscoverySource(supabaseUser.user_metadata);
       localUser = await storage.createUserFromSupabase(supabaseUser.id, email, fullName, discoverySource);
+      await sendNewUserSignupNotificationSafely(localUser);
       await storage.upsertRecommendationSettings({
         userId: localUser.id,
         interestEarningThreshold: "200",

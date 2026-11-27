@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FeedbackEmailError, sendFeedbackNotification } from "./feedback-email";
+import { FeedbackEmailError, sendFeedbackNotification, sendNewUserSignupNotification } from "./feedback-email";
 import { formatSafeApiError } from "./api-logging";
 
 const feedback = {
@@ -9,6 +9,30 @@ const feedback = {
 };
 const author = { id: feedback.userId, email: "fixture@example.com", fullName: "Test User" };
 const TEST_API_KEY = "test-only-placeholder-not-a-real-key";
+
+test("sends a new-user signup notice to the fixed FinVision360 inbox", async () => {
+  let request: any;
+  await sendNewUserSignupNotification({
+    id: "new-user-id",
+    email: "new-user@example.com",
+    fullName: "New User",
+    createdAt: new Date("2026-10-15T12:00:00.000Z"),
+  }, {
+    apiKey: TEST_API_KEY,
+    request: async (url, options) => {
+      request = { url, ...options, body: JSON.parse(options.body as string) };
+      return Response.json({ id: "signup-email-fixture" });
+    },
+  });
+  assert.equal(request.url, "https://api.resend.com/emails");
+  assert.deepEqual(request.body.to, ["contactus@finvision360.com"]);
+  assert.equal(request.body.from, "FinVision360 Signup <notifications@finvision360.com>");
+  assert.equal(request.body.subject, "New FinVision360 user signup");
+  assert.equal(request.headers["Idempotency-Key"], "signup-notification/new-user-id");
+  assert.match(request.body.text, /A new user signed up for FinVision360\./);
+  assert.match(request.body.text, /new-user@example\.com/);
+  assert.match(request.body.text, /2026-10-15T12:00:00\.000Z/);
+});
 
 test("sends saved feedback to the fixed recipient, with a fixed sender and account reply-to", async () => {
   let request: any;

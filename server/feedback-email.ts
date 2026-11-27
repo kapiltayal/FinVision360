@@ -73,6 +73,25 @@ export async function sendContactNotification(
   }, `contact-notification/${submission.id}`, options);
 }
 
+export async function sendNewUserSignupNotification(
+  user: Pick<FeedbackAuthor, "id" | "email" | "fullName"> & { createdAt: Date },
+  options: EmailOptions = {},
+): Promise<void> {
+  await sendNotificationEmail({
+    from: "FinVision360 Signup <notifications@finvision360.com>",
+    to: ["contactus@finvision360.com"],
+    subject: "New FinVision360 user signup",
+    text: [
+      "A new user signed up for FinVision360.",
+      "",
+      `Account ID: ${user.id}`,
+      `Signed up at: ${new Date(user.createdAt).toISOString()}`,
+      `Name: ${user.fullName || "Not provided"}`,
+      `Account email: ${user.email?.trim() || "Not provided"}`,
+    ].join("\n"),
+  }, `signup-notification/${user.id}`, options);
+}
+
 async function sendNotificationEmail(
   body: { from: string; to: string[]; subject: string; text: string; reply_to?: string },
   idempotencyKey: string,
