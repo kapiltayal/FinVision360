@@ -34,8 +34,15 @@ import {
   Landmark,
 } from "lucide-react";
 import { type Asset, type Liability, type InsurancePolicy, type Retirement401kGoal, type RetirementPlannerSettings, type EstateBeneficiary, type EstateDocument, type EstateContact, ESTATE_DOCUMENT_TYPES } from "@shared/schema";
-import { getKnownLiabilityApr, summarizeLiabilityRates } from "@/lib/liability-rates";
+import { summarizeLiabilityRates } from "@/lib/liability-rates";
 import { summarizeAssetRates } from "@/lib/asset-rates";
+import {
+  generateProactiveRecommendations,
+  EMERGENCY_CASH_CATEGORIES,
+  RETIREMENT_ACCOUNT_CATEGORIES,
+  type RecommendationCategory,
+  type RecommendationPriority,
+} from "@shared/recommendations";
 
 const INSURANCE_TYPES = [
   { key: "auto", label: "Auto", Icon: Car },
@@ -48,30 +55,15 @@ const INSURANCE_TYPES = [
 
 const CARD_SHADOW = "0 2px 4px rgba(0,0,0,0.05), 0 6px 16px rgba(0,0,0,0.07), 0 16px 32px rgba(0,0,0,0.04)";
 const CARD_SHADOW_HOVER = "0 4px 8px rgba(0,0,0,0.07), 0 12px 28px rgba(0,0,0,0.1), 0 28px 48px rgba(0,0,0,0.07)";
-const EMERGENCY_CASH_CATEGORIES = new Set([
-  "savings_account",
-  "cash",
-  "bank_account",
-  "Savings Account",
-  "Cash & Digital Wallets",
-  "Checking Account",
-]);
-const RETIREMENT_ACCOUNT_CATEGORIES = new Set([
-  "Employer Retirement",
-  "Individual Retirement",
-]);
-
-type Priority = "high" | "medium" | "low";
-type RecommendationCategory = "earn" | "save" | "others";
-interface Rec {
-  priority: Priority;
-  title: string;
-  description: string;
-  color: string;
-  category: RecommendationCategory;
-  // Estimated dollar impact per month; bucket totals sum these values.
-  monthlyPotential: number;
-}
+type Priority = RecommendationPriority;
+const RECOMMENDATION_COLORS: Record<string, string> = {
+  "emergency-fund": "#ef4444",
+  "high-interest-debt": "#f97316",
+  "savings-rate": "#eab308",
+  "insurance-gaps": "#8b5cf6",
+  "retirement-savings": "#1C91D4",
+  "financial-health": "#22c55e",
+};
 
 type CashFlowSummary = {
   period: { startMonth: string | null; endMonth: string | null; months: number };
@@ -252,88 +244,16 @@ export default function SnapshotPage() {
     return map;
   }, [policies]);
 
-  const recommendations = useMemo((): Rec[] => {
-    const recs: Rec[] = [];
-
-    const savingsBalance = assets
-      .filter(a => EMERGENCY_CASH_CATEGORIES.has(a.category))
-      .reduce((s, a) => s + parseFloat(a.value || "0"), 0);
-    const emergencyTarget = totalMonthlyExpenses * 3;
-    if (emergencyTarget > 0 && savingsBalance < emergencyTarget) {
-      recs.push({
-        priority: savingsBalance < emergencyTarget * 0.5 ? "high" : "medium",
-        title: "Build Your Emergency Fund",
-        description: `You have ${formatCurrency(savingsBalance)} saved. Target at least ${formatCurrency(emergencyTarget)} — 3 months of expenses — to weather unexpected events.`,
-        color: "#ef4444",
-        category: "others",
-        monthlyPotential: Math.max(emergencyTarget - savingsBalance, 0) / 12,
-      });
-    }
-
-    const ccDebt = liabilities.filter(l => l.category === "credit_card");
-    const ccDebtWithKnownApr = ccDebt.filter((liability) => getKnownLiabilityApr(liability.interestRate) !== null);
-    const ccTotalWithKnownApr = ccDebtWithKnownApr.reduce((sum, liability) => sum + parseFloat(liability.balance || "0"), 0);
-    if (ccTotalWithKnownApr > 0) {
-      const avgRate = ccDebtWithKnownApr.reduce((sum, liability) => sum + (getKnownLiabilityApr(liability.interestRate) ?? 0), 0) / ccDebtWithKnownApr.length;
-      if (avgRate > 15) {
-        recs.push({
-          priority: "high",
-          title: "Eliminate High-Interest Debt",
-          description: `${formatCurrency(ccTotalWithKnownApr)} in credit card debt with known APRs averages ~${avgRate.toFixed(1)}% APR. Use the avalanche method to pay off the highest-rate cards first.`,
-          color: "#f97316",
-          category: "save",
-          monthlyPotential: (ccTotalWithKnownApr * (avgRate / 100)) / 12,
-        });
-      }
-    }
-
-    if (totalMonthlyIncome > 0 && savingsRate < 20) {
-      recs.push({
-        priority: savingsRate < 10 ? "high" : "medium",
-        title: "Increase Your Savings Rate",
-        description: `Your savings rate is ${savingsRate.toFixed(1)}%. Increasing to 20% or more accelerates wealth building — try trimming discretionary spending first.`,
-        color: "#eab308",
-        category: "earn",
-        monthlyPotential: Math.max(totalMonthlyIncome * (0.2 - savingsRate / 100), 0),
-      });
-    }
-
-    const missingCritical = ["life", "health"].filter(t => !coverageMap[t] || coverageMap[t].length === 0);
-    if (missingCritical.length > 0) {
-      recs.push({
-        priority: "medium",
-        title: "Fill Insurance Gaps",
-        description: `You appear to be missing ${missingCritical.join(" and ")} insurance. These are foundational protections — review your coverage needs.`,
-        color: "#8b5cf6",
-        category: "others",
-        monthlyPotential: 0,
-      });
-    }
-
-    if (retirementAssets === 0 && k401Balance === 0) {
-      recs.push({
-        priority: "medium",
-        title: "Start Saving for Retirement",
-        description: "No retirement assets detected. Contributing even a small amount today takes advantage of compounding — start with your employer's 401k match.",
-        color: "#1C91D4",
-        category: "others",
-        monthlyPotential: 0,
-      });
-    }
-
-    if (recs.length === 0) {
-      recs.push({
-        priority: "low",
-        title: "Great Financial Health!",
-        description: "Your finances look strong. Stay consistent with contributions, review your insurance annually, and keep your emergency fund topped up.",
-        color: "#22c55e",
-        category: "others",
-        monthlyPotential: 0,
-      });
-    }
-
-    return recs.slice(0, 4);
-  }, [assets, liabilities, totalMonthlyExpenses, totalMonthlyIncome, savingsRate, coverageMap, retirementAssets, k401Balance]);
+  const recommendations = useMemo(() => generateProactiveRecommendations({
+    assets,
+    liabilities,
+    policies,
+    cashFlow: { income: totalMonthlyIncome, expenses: totalMonthlyExpenses, savingsRate },
+    retirement401kBalance: goal401k?.currentBalance ?? null,
+  }).slice(0, 4).map(rec => ({
+    ...rec,
+    color: RECOMMENDATION_COLORS[rec.id] ?? "#64748b",
+  })), [assets, liabilities, policies, totalMonthlyIncome, totalMonthlyExpenses, savingsRate, goal401k]);
 
   const recommendationGroups: {
     key: RecommendationCategory;

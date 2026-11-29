@@ -10,6 +10,7 @@
 - [Merchant identity fallbacks](merchant-identity-fallbacks.md) — imported merchant text can be a copied bank descriptor; retain guarded brand matching and descriptor grouping.
 - [Additive schema changes](additive-schema-changes.md) — avoid broad schema pushes when unrelated drift triggers destructive prompts; use narrowly scoped additive dev DDL.
 - [Recommendation thresholds](recommendation-thresholds.md) — recommendation settings use three aggregate savings thresholds instead of account or policy subtypes.
+- [Proactive recommendation scope](proactive-recommendation-policy.md) — keep proactive rules separate from user-driven AI; additional rules and automation await user direction.
 - [Retirement net-worth projections](retirement-net-worth-projections.md) — use category fallback returns and conservative debt carry-forward rules when inputs are incomplete.
 - [Early retirement account access](retirement-early-withdrawal-access.md) — under-59½ pretax locks use account category/name inference and a persisted per-account projection override.
 - [AI retirement timeline](ai-retirement-age.md) — AI snapshots use the Retirement Planner timeline as the authoritative retirement age.
