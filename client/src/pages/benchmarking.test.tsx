@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
+(globalThis as any).React = React;
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BenchmarkingPage from "./benchmarking";
@@ -22,24 +23,32 @@ function render(data?: BenchmarkSummary, error = false) {
   return renderToStaticMarkup(<QueryClientProvider client={client}><BenchmarkingPage /></QueryClientProvider>);
 }
 
-test("populated benchmark page renders actual comparisons, period, coverage and source", () => {
+test("populated benchmark page renders visual percentage comparison, filters, period, and source", () => {
   const html = render(summary);
-  assert.match(html, /Monthly spending comparison/);
+  assert.match(html, /Spending Benchmarks/);
+  assert.match(html, /Spend Share vs\. Survey/);
+  assert.match(html, /30\.0%/);
+  assert.match(html, /7\.9%/);
+  assert.match(html, /\+22\.1 pp/);
   assert.match(html, /\$300/);
-  assert.match(html, /30.0% of your monthly spending/);
-  assert.match(html, /October 2025/);
-  assert.match(html, /September 2026/);
-  assert.match(html, /No recorded charges/);
-  assert.match(html, /cesan_12192025.htm/);
+  assert.match(html, /Oct 2025/);
+  assert.match(html, /Sep 2026/);
+  assert.match(html, /No recorded charges:/);
+  assert.match(html, /Household composition/);
+  assert.match(html, /Salary range/);
+  assert.match(html, /Region/);
+  assert.match(html, /3M/);
+  assert.match(html, /12M/);
+  assert.match(html, /cesan_12192025\.htm/);
   assert.match(html, /2024/);
-  assert.match(html, /not personalized/);
+  assert.match(html, /not targets/);
 });
 
 test("empty history provides working transaction navigation, not fabricated comparisons", () => {
   const html = render({ ...summary, period: { startMonth: null, endMonth: null, months: 0 }, categories: [] });
   assert.match(html, /No transaction history to compare yet/);
   assert.match(html, /href="\/income-expenses\/finance-tracker"/);
-  assert.doesNotMatch(html, /<table/);
+  assert.doesNotMatch(html, /Spend Share vs\. Survey/);
 });
 
 test("loading and error states are explicit", () => {

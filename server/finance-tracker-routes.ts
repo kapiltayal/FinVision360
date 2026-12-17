@@ -809,9 +809,16 @@ export function registerFinanceTrackerRoutes(app: Express) {
       }
 
       const [endYear, endMonthNumber] = endMonth.split("-").map(Number);
-      const twelveMonthsAgo = new Date(Date.UTC(endYear, endMonthNumber - 12, 1));
-      const twelveMonthStart = isoDate(twelveMonthsAgo);
-      const startMonth = firstMonth > twelveMonthStart ? firstMonth : twelveMonthStart;
+      const rawMonths = typeof req.query.months === "string" ? req.query.months.trim().toLowerCase() : "12";
+      let startMonth: string;
+      if (rawMonths === "all") {
+        startMonth = firstMonth;
+      } else {
+        const parsedMonths = Number.parseInt(rawMonths, 10);
+        const windowMonths = Number.isFinite(parsedMonths) && parsedMonths >= 1 ? Math.min(parsedMonths, 120) : 12;
+        const windowStart = isoDate(new Date(Date.UTC(endYear, endMonthNumber - windowMonths, 1)));
+        startMonth = firstMonth > windowStart ? firstMonth : windowStart;
+      }
       const [startYear, startMonthNumber] = startMonth.split("-").map(Number);
       const monthCount = (endYear - startYear) * 12 + (endMonthNumber - startMonthNumber) + 1;
       const endDate = isoDate(new Date(Date.UTC(endYear, endMonthNumber, 0)));
