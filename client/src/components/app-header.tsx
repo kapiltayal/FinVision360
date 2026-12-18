@@ -17,6 +17,7 @@ import {
   Link2,
   ScrollText,
   Calculator,
+  Droplets,
   type LucideIcon,
 } from "lucide-react";
 import logoPath from "@assets/FinVision360_Logo_H_(transparent)_1776714495394.png";
@@ -136,6 +137,12 @@ const baseNavItems: NavigationItem[] = [
       { title: "Home Affordability", url: "/calculators?tab=home-affordability" },
       { title: "Home Mortgage & Amortization", url: "/calculators?tab=mortgage-amortization" },
     ],
+  },
+  {
+    title: "Liquid Ledger",
+    url: "/liquid-ledger",
+    icon: Droplets,
+    tabs: [],
   },
 ];
 

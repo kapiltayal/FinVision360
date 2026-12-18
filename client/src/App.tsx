@@ -18,6 +18,7 @@ import RetirementPage from "@/pages/retirement";
 import InsurancePage from "@/pages/insurance";
 import AIAdvisorPage from "@/pages/ai-advisor";
 import CalculatorsPage from "@/pages/calculators";
+import LiquidLedgerPage from "@/pages/liquid-ledger";
 import EstatePlanningPage from "@/pages/estate-planning";
 import SettingsPage from "@/pages/settings";
 import IncomeExpensesTabsPage from "@/pages/income-expenses-tabs";
@@ -73,6 +74,7 @@ function AuthenticatedApp() {
           <Route path="/finance-tracker" component={IncomeExpensesTabsPage} />
           <Route path="/ai-advisor" component={AIAdvisorPage} />
           <Route path="/calculators" component={CalculatorsPage} />
+          <Route path="/liquid-ledger" component={LiquidLedgerPage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/bank-rates" component={BankRatesPage} />
           <Route path="/connected-accounts" component={ConnectedAccountsPage} />
