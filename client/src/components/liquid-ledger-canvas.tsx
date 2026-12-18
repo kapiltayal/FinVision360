@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatCurrency } from "@/lib/format";
 import {
   formatScaleTick,
@@ -23,6 +23,7 @@ type LiquidLedgerCanvasProps = {
   isSimulating: boolean;
   debtJustPaidOff: boolean;
   elapsedMonths: number;
+  simulationControls: ReactNode;
 };
 
 /**
@@ -239,6 +240,7 @@ export function LiquidLedgerCanvas({
   isSimulating,
   debtJustPaidOff,
   elapsedMonths,
+  simulationControls,
 }: LiquidLedgerCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState(0);
@@ -464,6 +466,14 @@ export function LiquidLedgerCanvas({
       className="relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-gradient-to-b from-white via-slate-50/80 to-slate-100/70 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 shadow-sm"
       data-testid="liquid-ledger-stage"
     >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-slate-950/70 px-4 py-3">
+        <div>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">Simulation</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Run your cash-flow model or reset to current account data</p>
+        </div>
+        {simulationControls}
+      </div>
+
       {/* Subtle architectural header bar inside the stage */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80 px-5 py-2.5 text-xs">
         <div className="flex items-center gap-4 text-slate-600 dark:text-slate-400">

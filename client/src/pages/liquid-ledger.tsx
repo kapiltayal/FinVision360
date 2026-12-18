@@ -299,43 +299,8 @@ export default function LiquidLedgerPage() {
           </div>
         </div>
 
-        {/* Simulation & Audio Toolbar */}
+        {/* Audio & Panel Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant={isPlaying ? "default" : "outline"}
-            onClick={handleTogglePlay}
-            className="gap-1.5"
-            data-testid="button-play-pause"
-          >
-            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            <span>{isPlaying ? "Pause" : "Play"}</span>
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={handleSimulateOneYear}
-            className="gap-1.5 text-white border-0"
-            style={{ background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
-            data-testid="button-simulate-1-year"
-          >
-            <FastForward className="h-4 w-4" />
-            <span>Simulate 1 Year</span>
-          </Button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleReset}
-            className="gap-1.5"
-            data-testid="button-reset-simulation"
-          >
-            <RotateCcw className="h-4 w-4" />
-            <span>Reset</span>
-          </Button>
-
-          <div className="h-6 w-px bg-border mx-0.5 hidden sm:block" aria-hidden="true" />
-
           {/* Ambient Music Toggle (Muted by Default) */}
           <Button
             size="sm"
@@ -422,6 +387,40 @@ export default function LiquidLedgerPage() {
           isSimulating={isPlaying}
           debtJustPaidOff={debtJustPaidOff}
           elapsedMonths={elapsedMonths}
+          simulationControls={
+            <div className="flex flex-wrap items-center gap-2" data-testid="simulation-card-controls">
+              <Button
+                size="sm"
+                variant={isPlaying ? "default" : "outline"}
+                onClick={handleTogglePlay}
+                className="gap-1.5"
+                data-testid="button-play-pause"
+              >
+                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleSimulateOneYear}
+                className="gap-1.5 text-white border-0"
+                style={{ background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
+                data-testid="button-simulate-1-year"
+              >
+                <FastForward className="h-4 w-4" />
+                <span>Simulate 1 Year</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleReset}
+                className="gap-1.5"
+                data-testid="button-reset-simulation"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Reset</span>
+              </Button>
+            </div>
+          }
         />
 
         {/* Collapsible Local Simulation Controls Panel */}
