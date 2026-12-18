@@ -64,7 +64,7 @@ export interface IStorage {
   getInsurancePolicies(userId: string): Promise<InsurancePolicy[]>;
   getInsurancePolicy(id: number, userId: string): Promise<InsurancePolicy | undefined>;
   createInsurancePolicy(policy: InsertInsurancePolicy): Promise<InsurancePolicy>;
-  updateInsurancePolicy(id: number, userId: string, data: Partial<InsertInsurancePolicy>): Promise<InsurancePolicy | undefined>;
+  updateInsurancePolicy(id: number, userId: string, data: Partial<Omit<InsertInsurancePolicy, "userId">>): Promise<InsurancePolicy | undefined>;
   deleteInsurancePolicy(id: number, userId: string): Promise<void>;
 
   getRecommendationSettings(userId: string): Promise<RecommendationSettings | undefined>;
@@ -313,8 +313,11 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async updateInsurancePolicy(id: number, userId: string, data: Partial<InsertInsurancePolicy>): Promise<InsurancePolicy | undefined> {
-    const [updated] = await db.update(insurancePolicies).set(data).where(and(eq(insurancePolicies.id, id), eq(insurancePolicies.userId, userId))).returning();
+  async updateInsurancePolicy(id: number, userId: string, data: Partial<Omit<InsertInsurancePolicy, "userId">>): Promise<InsurancePolicy | undefined> {
+    const mutableData = Object.fromEntries(
+      Object.entries(data).filter(([field]) => field !== "userId"),
+    ) as Partial<InsertInsurancePolicy>;
+    const [updated] = await db.update(insurancePolicies).set(mutableData).where(and(eq(insurancePolicies.id, id), eq(insurancePolicies.userId, userId))).returning();
     return updated;
   }
 
@@ -333,7 +336,13 @@ export class DatabaseStorage implements IStorage {
       .values({ ...data, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: recommendationSettings.userId,
-        set: { ...data, updatedAt: new Date() },
+        set: {
+          interestEarningThreshold: data.interestEarningThreshold,
+          debtInterestPaymentReductionThreshold: data.debtInterestPaymentReductionThreshold,
+          insurancePremiumSavingsThreshold: data.insurancePremiumSavingsThreshold,
+          aiAdvisorName: data.aiAdvisorName,
+          updatedAt: new Date(),
+        },
       })
       .returning();
     return settings;

@@ -25,6 +25,7 @@ import {
   retirementAccountWithdrawalRates,
   bankConfigs,
   bankRates,
+  type InsertInsurancePolicy,
   type Retirement401kGoal,
   type RetirementPlannerSettings,
 } from "@shared/schema";
@@ -59,6 +60,24 @@ const MAX_PENSION_AMOUNT = 9_999_999_999_999.99;
 const MAX_SOCIAL_SECURITY_MONTHLY_BENEFIT = 99_999_999.99;
 const ingestionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 const BANK_RATE_IMPORT_MAX_ROWS = 5000;
+const insurancePolicyMutableFields = [
+  "type", "name", "provider", "policyNumber", "premium", "premiumFrequency",
+  "coverageAmount", "deductible", "renewalDate", "vehicleYear", "vehicleMake",
+  "vehicleModel", "propertyAddress", "lifeType", "deathBenefit", "cashValue",
+  "beneficiary", "annuityType", "currentValue", "monthlyPayout", "interestRate",
+  "surrenderPeriod", "notes",
+] as const satisfies readonly (keyof Omit<InsertInsurancePolicy, "userId">)[];
+
+function insurancePolicyInput(body: unknown): Partial<Omit<InsertInsurancePolicy, "userId">> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return {};
+  const input = body as Record<string, unknown>;
+  return Object.fromEntries(
+    insurancePolicyMutableFields
+      .filter((field) => Object.hasOwn(input, field))
+      .map((field) => [field, input[field]]),
+  ) as Partial<Omit<InsertInsurancePolicy, "userId">>;
+}
+
 const INVALID_FILE_TYPE = "Unsupported file type. Please upload a CSV, TSV, TXT, XLS, or XLSX file.";
 const CORRUPT_FILE = "File content could not be read or appears corrupted.";
 const EMPTY_FILE = "The file has no readable asset or liability entries.";
@@ -1204,16 +1223,17 @@ Include a year-by-year overview, useful milestones, a conservative/base/optimist
 
   app.post("/api/insurance", requireAuth, async (req, res) => {
     const userId = (req.user as any).id;
-    const { type, name, ...rest } = req.body;
+    const policyInput = insurancePolicyInput(req.body);
+    const { type, name } = policyInput;
     if (!type || !name) return res.status(400).json({ message: "Type and name are required" });
-    const policy = await storage.createInsurancePolicy({ userId, type, name, ...rest });
+    const policy = await storage.createInsurancePolicy({ userId, ...policyInput, type, name });
     res.status(201).json(policy);
   });
 
   app.put("/api/insurance/:id", requireAuth, async (req, res) => {
     const userId = (req.user as any).id;
     const id = parseInt(req.params.id);
-    const policy = await storage.updateInsurancePolicy(id, userId, req.body);
+    const policy = await storage.updateInsurancePolicy(id, userId, insurancePolicyInput(req.body));
     if (!policy) return res.status(404).json({ message: "Policy not found" });
     res.json(policy);
   });
@@ -1556,7 +1576,13 @@ Include a year-by-year overview, useful milestones, a conservative/base/optimist
     if (!aiAdvisorName || aiAdvisorName.length > 20) {
       return res.status(400).json({ message: "AI Lab name must be between 1 and 20 characters." });
     }
-    const settings = await storage.upsertRecommendationSettings({ userId, ...req.body, aiAdvisorName });
+    const settings = await storage.upsertRecommendationSettings({
+      userId,
+      interestEarningThreshold: req.body?.interestEarningThreshold,
+      debtInterestPaymentReductionThreshold: req.body?.debtInterestPaymentReductionThreshold,
+      insurancePremiumSavingsThreshold: req.body?.insurancePremiumSavingsThreshold,
+      aiAdvisorName,
+    });
     res.json(settings);
   });
 
