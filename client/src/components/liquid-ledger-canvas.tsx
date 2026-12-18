@@ -432,10 +432,11 @@ export function LiquidLedgerCanvas({
   const dashFlowReverse = phase * 22;
 
   // Income overhead rectangular nozzles positioned cleanly across funnel opening
+  const FEEDBACK_NOZZLE_X = 404;
   const streamCount = Math.max(state.incomeStreams.length, 1);
   const incomePositions = state.incomeStreams.map((stream, index) => {
-    const startX = FUNNEL_CX - 34;
-    const endX = FUNNEL_CX + 82;
+    const startX = FUNNEL_CX - 36;
+    const endX = FUNNEL_CX + 66;
     const x =
       streamCount === 1
         ? FUNNEL_CX + 18
@@ -443,8 +444,24 @@ export function LiquidLedgerCanvas({
     return { stream, x };
   });
 
+  // Compute where a vertical stream at x meets either the funnel liquid pool or the inner sloped wall
+  const getFunnelStreamEndY = (x: number) => {
+    const dx = Math.abs(x - FUNNEL_CX);
+    const innerTopHalfW = FUNNEL_HALF_W - 6;
+    const innerNeckHalfW = FUNNEL_NECK_HALF_W - 4;
+    if (dx <= innerNeckHalfW) {
+      return funnelFluidTopY + 2;
+    }
+    const clampedDx = Math.min(dx, innerTopHalfW);
+    const wallHitY =
+      FUNNEL_TOP_Y +
+      ((innerTopHalfW - clampedDx) / (innerTopHalfW - innerNeckHalfW)) *
+        (FUNNEL_NECK_Y - FUNNEL_TOP_Y);
+    return Math.min(funnelFluidTopY + 2, wallHitY);
+  };
+
   // Orthogonal 90-degree rectangular pipe centerlines (sharp mitered corners!)
-  const feedbackPipePath = `M ${ASSETS_LEFT} 418 L 284 418 L 284 58 L 392 58 L 392 84`;
+  const feedbackPipePath = `M ${ASSETS_LEFT} 418 L 284 418 L 284 58 L ${FEEDBACK_NOZZLE_X} 58 L ${FEEDBACK_NOZZLE_X} 84`;
   const expensesPipePath = `M ${FUNNEL_CX - FUNNEL_NECK_HALF_W} 238 L ${EXP_CX} 238 L ${EXP_CX} 436`;
   const debtPipePath = `M ${FUNNEL_CX + FUNNEL_NECK_HALF_W} 238 L ${LIAB_CX} 238 L ${LIAB_CX} 302`;
   const savingsPipePath = metrics.isDeficit
@@ -594,6 +611,13 @@ export function LiquidLedgerCanvas({
               points={`${FUNNEL_CX - FUNNEL_HALF_W + 3},${FUNNEL_TOP_Y + 2} ${FUNNEL_CX + FUNNEL_HALF_W - 3},${FUNNEL_TOP_Y + 2} ${FUNNEL_CX + FUNNEL_NECK_HALF_W - 2},${FUNNEL_NECK_Y} ${FUNNEL_CX - FUNNEL_NECK_HALF_W + 2},${FUNNEL_NECK_Y}`}
             />
           </clipPath>
+
+          <clipPath id="funnel-inflow-clip">
+            <rect x="0" y="0" width={STAGE_W} height={FUNNEL_TOP_Y + 2} />
+            <polygon
+              points={`${FUNNEL_CX - FUNNEL_HALF_W + 3},${FUNNEL_TOP_Y} ${FUNNEL_CX + FUNNEL_HALF_W - 3},${FUNNEL_TOP_Y} ${FUNNEL_CX + FUNNEL_NECK_HALF_W - 2},${FUNNEL_NECK_Y} ${FUNNEL_CX - FUNNEL_NECK_HALF_W + 2},${FUNNEL_NECK_Y}`}
+            />
+          </clipPath>
         </defs>
 
         {/* Subtle technical grid background */}
@@ -669,18 +693,20 @@ export function LiquidLedgerCanvas({
 
           {/* Pipe joints & outlet flange */}
           <PipeFlange x={ASSETS_LEFT} y={418} width={22} horizontal={false} />
-          <PipeFlange x={392} y={84} width={22} horizontal={true} />
+          <PipeFlange x={FEEDBACK_NOZZLE_X} y={84} width={22} horizontal={true} />
 
           {/* Dripping / pouring stream into Cash Flow Funnel */}
-          <LiquidDripStream
-            x={392}
-            startY={87}
-            endY={funnelFluidTopY + 2}
-            width={metrics.pipeWidths.assetFeedback}
-            color="#0284c7"
-            highlightColor="#e0f2fe"
-            phase={phase}
-          />
+          <g clipPath="url(#funnel-inflow-clip)">
+            <LiquidDripStream
+              x={FEEDBACK_NOZZLE_X}
+              startY={87}
+              endY={getFunnelStreamEndY(FEEDBACK_NOZZLE_X)}
+              width={metrics.pipeWidths.assetFeedback}
+              color="#0284c7"
+              highlightColor="#e0f2fe"
+              phase={phase}
+            />
+          </g>
 
           {/* Technical callout tag */}
           <g transform="translate(182, 134)">
@@ -1516,15 +1542,17 @@ export function LiquidLedgerCanvas({
               </text>
 
               {/* Animated pouring/dripping stream into Cash Flow Funnel */}
-              <LiquidDripStream
-                x={x}
-                startY={87}
-                endY={funnelFluidTopY + 2}
-                width={width}
-                color={stream.color}
-                highlightColor="#ffffff"
-                phase={phase + idx * 0.45}
-              />
+              <g clipPath="url(#funnel-inflow-clip)">
+                <LiquidDripStream
+                  x={x}
+                  startY={87}
+                  endY={getFunnelStreamEndY(x)}
+                  width={width}
+                  color={stream.color}
+                  highlightColor="#ffffff"
+                  phase={phase + idx * 0.45}
+                />
+              </g>
             </g>
           );
         })}
