@@ -25,6 +25,7 @@ import {
 import {
   Bar,
   BarChart,
+  Cell,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
@@ -462,18 +463,16 @@ export default function BenchmarkingPage() {
                   <h2 className="text-sm font-semibold tracking-tight">
                     {compareMode === "percent" ? "Spend Share vs. Survey (%)" : "Monthly Spend vs. Survey ($)"}
                   </h2>
-                  {chartView === "category" && (
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-[#1C91D4]" />
-                        You
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-slate-300 dark:bg-slate-600" />
-                        Survey
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-slate-600 dark:bg-slate-300" />
+                      You · full color
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-slate-400/45" />
+                      Survey · lighter tint
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -591,15 +590,22 @@ export default function BenchmarkingPage() {
                           <div className="relative space-y-2">
                             <div className="h-3 w-full overflow-hidden rounded-full bg-muted/45">
                               <div
-                                className="h-full rounded-full bg-[#1C91D4] transition-all duration-300"
-                                style={{ width: `${Math.max(1.5, Math.min(100, userWidth))}%` }}
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${Math.max(1.5, Math.min(100, userWidth))}%`,
+                                  backgroundColor: visual.hex,
+                                }}
                                 title={`You: ${formatPct(row.userPercent)} (${formatCurrency(row.userMonthly)}/mo)`}
                               />
                             </div>
                             <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/30">
                               <div
-                                className="h-full rounded-full bg-slate-300 transition-all duration-300 dark:bg-slate-600"
-                                style={{ width: `${Math.max(1.5, Math.min(100, surveyWidth))}%` }}
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${Math.max(1.5, Math.min(100, surveyWidth))}%`,
+                                  backgroundColor: visual.hex,
+                                  opacity: 0.42,
+                                }}
                                 title={`Survey: ${formatPct(row.benchmarkPercent)} (${formatCurrency(row.benchmarkMonthly)}/mo)`}
                               />
                             </div>
@@ -682,7 +688,15 @@ export default function BenchmarkingPage() {
                               fill={visual.hex}
                               radius={isLast ? [0, 6, 6, 0] : [0, 0, 0, 0]}
                               maxBarSize={38}
-                            />
+                            >
+                              {stackedData.map((entry, entryIndex) => (
+                                <Cell
+                                  key={`${row.key}-${entry.group}`}
+                                  fill={visual.hex}
+                                  fillOpacity={entryIndex === 0 ? 1 : 0.42}
+                                />
+                              ))}
+                            </Bar>
                           );
                         })}
                       </BarChart>
