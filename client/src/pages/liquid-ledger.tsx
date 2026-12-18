@@ -36,6 +36,50 @@ import {
 import { liquidAudio } from "@/lib/liquid-audio";
 import { LiquidLedgerCanvas } from "@/components/liquid-ledger-canvas";
 
+type CurrencyNumberInputProps = {
+  id?: string;
+  value: number;
+  onValueChange: (value: number) => void;
+  className?: string;
+  "aria-label"?: string;
+  "data-testid"?: string;
+};
+
+function CurrencyNumberInput({
+  id,
+  value,
+  onValueChange,
+  className,
+  "aria-label": ariaLabel,
+  "data-testid": testId,
+}: CurrencyNumberInputProps) {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState("");
+  const formattedValue = formatCurrency(value);
+
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode="numeric"
+      value={isFocused ? draft : formattedValue}
+      onFocus={() => {
+        setIsFocused(true);
+        setDraft(String(Math.round(value)));
+      }}
+      onChange={(event) => {
+        const digits = event.target.value.replace(/\D/g, "");
+        setDraft(digits);
+        onValueChange(digits ? Number(digits) : 0);
+      }}
+      onBlur={() => setIsFocused(false)}
+      className={className}
+      aria-label={ariaLabel}
+      data-testid={testId}
+    />
+  );
+}
+
 export default function LiquidLedgerPage() {
   const { data: assets = [], isLoading: assetsLoading } = useQuery<Asset[]>({
     queryKey: ["/api/assets"],
@@ -448,14 +492,10 @@ export default function LiquidLedgerPage() {
                   {formatCurrency(activeState.assets)}
                 </span>
               </div>
-              <Input
+              <CurrencyNumberInput
                 id="input-assets"
-                type="number"
-                min={0}
-                step={1000}
-                value={Math.round(activeState.assets)}
-                onChange={(e) => {
-                  const val = Math.max(0, Number(e.target.value) || 0);
+                value={activeState.assets}
+                onValueChange={(val) => {
                   const sound = val >= activeState.assets ? "pour" : "drain";
                   updateLocalState((prev) => ({ ...prev, assets: val }), sound);
                 }}
@@ -464,7 +504,7 @@ export default function LiquidLedgerPage() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Annual Asset Yield</span>
-                  <span className="font-semibold tabular-nums">{activeState.assetAnnualYieldPct.toFixed(1)}%</span>
+                  <span className="font-semibold tabular-nums">{activeState.assetAnnualYieldPct.toFixed(2)}%</span>
                 </div>
                 <Slider
                   value={[activeState.assetAnnualYieldPct]}
@@ -492,14 +532,10 @@ export default function LiquidLedgerPage() {
                   {formatCurrency(activeState.liabilities)}
                 </span>
               </div>
-              <Input
+              <CurrencyNumberInput
                 id="input-liabilities"
-                type="number"
-                min={0}
-                step={500}
-                value={Math.round(activeState.liabilities)}
-                onChange={(e) => {
-                  const val = Math.max(0, Number(e.target.value) || 0);
+                value={activeState.liabilities}
+                onValueChange={(val) => {
                   const sound = val < activeState.liabilities ? "pour" : "drain";
                   updateLocalState((prev) => ({ ...prev, liabilities: val }), sound);
                 }}
@@ -508,7 +544,7 @@ export default function LiquidLedgerPage() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Average Debt APR</span>
-                  <span className="font-semibold tabular-nums">{activeState.liabilityAnnualAprPct.toFixed(1)}%</span>
+                  <span className="font-semibold tabular-nums">{activeState.liabilityAnnualAprPct.toFixed(2)}%</span>
                 </div>
                 <Slider
                   value={[activeState.liabilityAnnualAprPct]}
@@ -561,13 +597,9 @@ export default function LiquidLedgerPage() {
                       className="h-8 text-xs flex-1 min-w-0"
                       aria-label="Income stream name"
                     />
-                    <Input
-                      type="number"
-                      min={0}
-                      step={100}
-                      value={Math.round(stream.monthlyAmount)}
-                      onChange={(e) => {
-                        const val = Math.max(0, Number(e.target.value) || 0);
+                    <CurrencyNumberInput
+                      value={stream.monthlyAmount}
+                      onValueChange={(val) => {
                         const sound = val >= stream.monthlyAmount ? "pour" : "drain";
                         updateLocalState(
                           (prev) => ({
@@ -610,14 +642,10 @@ export default function LiquidLedgerPage() {
                     {formatCurrency(activeState.monthlyExpenses)}/mo
                   </span>
                 </div>
-                <Input
+              <CurrencyNumberInput
                   id="input-expenses"
-                  type="number"
-                  min={0}
-                  step={100}
-                  value={Math.round(activeState.monthlyExpenses)}
-                  onChange={(e) => {
-                    const val = Math.max(0, Number(e.target.value) || 0);
+                value={activeState.monthlyExpenses}
+                onValueChange={(val) => {
                     const sound = val > activeState.monthlyExpenses ? "drain" : "pour";
                     updateLocalState(
                       (prev) => ({
@@ -641,14 +669,10 @@ export default function LiquidLedgerPage() {
                     {formatCurrency(activeState.monthlyDebtPayment)}/mo
                   </span>
                 </div>
-                <Input
+                <CurrencyNumberInput
                   id="input-debt-payment"
-                  type="number"
-                  min={0}
-                  step={100}
-                  value={Math.round(activeState.monthlyDebtPayment)}
-                  onChange={(e) => {
-                    const val = Math.max(0, Number(e.target.value) || 0);
+                  value={activeState.monthlyDebtPayment}
+                  onValueChange={(val) => {
                     updateLocalState((prev) => ({ ...prev, monthlyDebtPayment: val }), "bubble");
                   }}
                   data-testid="input-sim-debt-payment"
