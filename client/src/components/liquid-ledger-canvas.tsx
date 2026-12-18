@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCurrency } from "@/lib/format";
-import type { FlowMetrics, LiquidLedgerState } from "@/lib/liquid-ledger-sim";
+import {
+  formatScaleTick,
+  type FlowMetrics,
+  type LiquidLedgerState,
+} from "@/lib/liquid-ledger-sim";
 
 export type HoverElementInfo = {
   id: string;
@@ -18,10 +22,11 @@ type LiquidLedgerCanvasProps = {
   metrics: FlowMetrics;
   isSimulating: boolean;
   debtJustPaidOff: boolean;
+  elapsedMonths: number;
 };
 
 /**
- * Generates a smooth multi-harmonic wave SVG path for a tank or funnel liquid surface.
+ * Generates a subtle, realistic surface-tension wave SVG path inside a rectangular vessel.
  */
 function buildWavePath(
   leftX: number,
@@ -41,16 +46,13 @@ function buildWavePath(
     const y =
       surfaceY +
       Math.sin(t * Math.PI * frequency + phase) * amplitude +
-      Math.cos(t * Math.PI * (frequency * 1.65) - phase * 1.3) * (amplitude * 0.42);
+      Math.cos(t * Math.PI * (frequency * 1.6) - phase * 1.2) * (amplitude * 0.35);
     d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
   }
   d += ` L ${rightX.toFixed(1)} ${bottomY.toFixed(1)} Z`;
   return d;
 }
 
-/**
- * Generates only the top wave ridge line for specular meniscus shimmer.
- */
 function buildWaveCrestPath(
   leftX: number,
   rightX: number,
@@ -68,67 +70,181 @@ function buildWaveCrestPath(
     const y =
       surfaceY +
       Math.sin(t * Math.PI * frequency + phase) * amplitude +
-      Math.cos(t * Math.PI * (frequency * 1.65) - phase * 1.3) * (amplitude * 0.42);
+      Math.cos(t * Math.PI * (frequency * 1.6) - phase * 1.2) * (amplitude * 0.35);
     d += i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
   }
   return d;
 }
 
-// Geometry constants for the 1000x660 2.5D stage
-const STAGE_W = 1000;
-const STAGE_H = 660;
+// Stage dimensions
+const STAGE_W = 1120;
+const STAGE_H = 760;
 
-// Cash Flow Funnel (centered above Assets Tank)
-const FUNNEL_CX = 390;
-const FUNNEL_TOP_Y = 146;
-const FUNNEL_TOP_RX = 132;
-const FUNNEL_TOP_RY = 20;
-const FUNNEL_NECK_Y = 266;
-const FUNNEL_COLLAR_BOTTOM_Y = 286;
+// Cash Flow Funnel (architectural glass hopper above Assets Tank)
+const FUNNEL_CX = 470;
+const FUNNEL_TOP_Y = 126;
+const FUNNEL_HALF_W = 112;
+const FUNNEL_NECK_HALF_W = 42;
+const FUNNEL_NECK_Y = 224;
+const FUNNEL_MANIFOLD_BOTTOM_Y = 250;
 
-// Tanks
-const TANK_TOP_Y = 348;
-const TANK_BOTTOM_Y = 584;
-const TANK_H = TANK_BOTTOM_Y - TANK_TOP_Y;
-const TANK_RX = 136;
-const TANK_RY = 21;
+// Tall Assets & Liabilities Tanks (shared graduated $K/$M scale)
+const TANK_TOP_Y = 326;
+const TANK_BOTTOM_Y = 678;
+const TANK_H = TANK_BOTTOM_Y - TANK_TOP_Y; // 352px tall
+const TANK_W = 224;
+const TANK_HALF_W = TANK_W / 2;
 
-const ASSETS_CX = 390;
-const ASSETS_LEFT = ASSETS_CX - TANK_RX;
-const ASSETS_RIGHT = ASSETS_CX + TANK_RX;
+const ASSETS_CX = 470;
+const ASSETS_LEFT = ASSETS_CX - TANK_HALF_W;
+const ASSETS_RIGHT = ASSETS_CX + TANK_HALF_W;
 
-const LIAB_CX = 770;
-const LIAB_LEFT = LIAB_CX - TANK_RX;
-const LIAB_RIGHT = LIAB_CX + TANK_RX;
+const LIAB_CX = 850;
+const LIAB_LEFT = LIAB_CX - TANK_HALF_W;
+const LIAB_RIGHT = LIAB_CX + TANK_HALF_W;
 
-const ASSET_BUBBLES = [
-  { xOffset: -78, speed: 0.42, size: 4.5, phase: 0.1 },
-  { xOffset: -36, speed: 0.56, size: 3.2, phase: 0.45 },
-  { xOffset: 12, speed: 0.48, size: 5.0, phase: 0.72 },
-  { xOffset: 54, speed: 0.62, size: 3.6, phase: 0.28 },
-  { xOffset: 92, speed: 0.39, size: 2.8, phase: 0.85 },
-  { xOffset: -8, speed: 0.51, size: 3.4, phase: 0.58 },
-];
+// Expenses Collection Bucket (left side, aligned to same floor baseline)
+const EXP_CX = 132;
+const EXP_TOP_Y = 468;
+const EXP_BOTTOM_Y = 678;
+const EXP_H = EXP_BOTTOM_Y - EXP_TOP_Y; // 210px tall
+const EXP_TOP_HALF_W = 74;
+const EXP_BOTTOM_HALF_W = 56;
 
-const LIAB_BUBBLES = [
-  { xOffset: -65, speed: 0.38, size: 3.8, phase: 0.2 },
-  { xOffset: -18, speed: 0.5, size: 4.6, phase: 0.61 },
-  { xOffset: 34, speed: 0.44, size: 3.2, phase: 0.35 },
-  { xOffset: 76, speed: 0.55, size: 4.0, phase: 0.79 },
-];
+type DripStreamProps = {
+  x: number;
+  startY: number;
+  endY: number;
+  width: number;
+  color: string;
+  highlightColor: string;
+  phase: number;
+  reverse?: boolean;
+};
+
+/**
+ * Renders an animated falling liquid stream + discrete falling droplets + surface splash ring
+ * exiting a rectangular pipe mouth into a vessel (or rising suction droplets when reversed).
+ */
+function LiquidDripStream({
+  x,
+  startY,
+  endY,
+  width,
+  color,
+  highlightColor,
+  phase,
+  reverse = false,
+}: DripStreamProps) {
+  if (width <= 0 || endY <= startY + 2) return null;
+  const span = endY - startY;
+  const streamW = Math.max(2.5, Math.min(width * 0.72, 11));
+  const dropletCount = Math.max(2, Math.min(5, Math.floor(span / 42)));
+
+  return (
+    <g pointerEvents="none">
+      {/* Continuous translucent liquid column */}
+      <line
+        x1={x}
+        y1={startY}
+        x2={x}
+        y2={endY}
+        stroke={color}
+        strokeOpacity="0.68"
+        strokeWidth={streamW}
+        strokeLinecap="butt"
+      />
+      {/* Animated inner velocity streak */}
+      <line
+        x1={x}
+        y1={startY}
+        x2={x}
+        y2={endY}
+        stroke={highlightColor}
+        strokeOpacity="0.72"
+        strokeWidth={Math.max(1.5, streamW * 0.35)}
+        strokeDasharray="7 14"
+        strokeDashoffset={reverse ? phase * 32 : -(phase * 32)}
+      />
+      {/* Discrete animated droplets dripping along the stream */}
+      {Array.from({ length: dropletCount }).map((_, idx) => {
+        const rawT = (phase * 0.28 + idx / dropletCount) % 1;
+        // Gravity acceleration curve (t^1.4) for falling drops, linear for upward siphon
+        const t = reverse ? 1 - rawT : Math.pow(rawT, 1.35);
+        const cy = startY + t * span;
+        const rx = Math.max(2, streamW * 0.44);
+        const ry = rx * 1.65;
+        return (
+          <ellipse
+            key={idx}
+            cx={x}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            fill={color}
+            fillOpacity={0.9}
+          />
+        );
+      })}
+      {/* Subtle surface impact ripple */}
+      {!reverse && (
+        <ellipse
+          cx={x}
+          cy={endY}
+          rx={6 + Math.abs(Math.sin(phase * 2.2 + x)) * 12}
+          ry={1.6 + Math.abs(Math.sin(phase * 2.2 + x)) * 2.4}
+          fill="none"
+          stroke={highlightColor}
+          strokeOpacity="0.75"
+          strokeWidth="1.2"
+        />
+      )}
+    </g>
+  );
+}
+
+/**
+ * Renders a crisp rectangular flange collar at pipe mouths or manifold joints.
+ */
+function PipeFlange({ x, y, width, horizontal = true }: { x: number; y: number; width: number; horizontal?: boolean }) {
+  if (horizontal) {
+    return (
+      <rect
+        x={x - width / 2}
+        y={y - 3}
+        width={width}
+        height={6}
+        rx={1}
+        className="fill-slate-300 dark:fill-slate-600 stroke-slate-500/80 dark:stroke-slate-400/70"
+        strokeWidth="1"
+      />
+    );
+  }
+  return (
+    <rect
+      x={x - 3}
+      y={y - width / 2}
+      width={6}
+      height={width}
+      rx={1}
+      className="fill-slate-300 dark:fill-slate-600 stroke-slate-500/80 dark:stroke-slate-400/70"
+      strokeWidth="1"
+    />
+  );
+}
 
 export function LiquidLedgerCanvas({
   state,
   metrics,
   isSimulating,
   debtJustPaidOff,
+  elapsedMonths,
 }: LiquidLedgerCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // 60fps wave physics & fluid flow animation loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -136,8 +252,8 @@ export function LiquidLedgerCanvas({
     const tick = (now: number) => {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
-      const speedMultiplier = isSimulating ? 2.1 : 1.0;
-      setPhase((prev) => (prev + dt * 2.4 * speedMultiplier) % (Math.PI * 200));
+      const speedMultiplier = isSimulating ? 2.0 : 1.0;
+      setPhase((prev) => (prev + dt * 2.2 * speedMultiplier) % (Math.PI * 200));
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -155,7 +271,7 @@ export function LiquidLedgerCanvas({
         amount: state.assets,
         percentage: (state.assets / totalBalanceVolume) * 100,
         percentageLabel: "of Assets + Liabilities",
-        accentColor: "#0ea5e9",
+        accentColor: "#0284c7",
         detail:
           state.assetAnnualYieldPct > 0
             ? `Generating ${formatCurrency(metrics.monthlyAssetEarnings)}/mo at ${state.assetAnnualYieldPct.toFixed(2)}% annual yield`
@@ -167,13 +283,22 @@ export function LiquidLedgerCanvas({
         amount: state.liabilities,
         percentage: (state.liabilities / totalBalanceVolume) * 100,
         percentageLabel: "of Assets + Liabilities",
-        accentColor: "#f43f5e",
+        accentColor: "#e11d48",
         detail:
           state.liabilities === 0
             ? "Debt-free! Liabilities tank is completely drained."
             : state.liabilityAnnualAprPct > 0
               ? `Accruing ${state.liabilityAnnualAprPct.toFixed(2)}% weighted APR`
               : "Reduced each month by your Debt Payment stream",
+      },
+      "expenses-bucket": {
+        id: "expenses-bucket",
+        name: "Expenses Collection Bucket",
+        amount: state.cumulativeExpenses,
+        percentage: metrics.flowPercentages.expenses,
+        percentageLabel: "of total monthly flow",
+        accentColor: "#d97706",
+        detail: `Collecting ${formatCurrency(metrics.monthlyExpenses)}/mo${elapsedMonths > 0 ? ` (${elapsedMonths.toFixed(1)} mo simulated)` : " (1-month baseline)"}`,
       },
       "cashflow-funnel": {
         id: "cashflow-funnel",
@@ -182,7 +307,7 @@ export function LiquidLedgerCanvas({
         amountSuffix: "/mo",
         percentage: 100,
         percentageLabel: "of total monthly inflow",
-        accentColor: "#14b8a6",
+        accentColor: "#0f766e",
         detail: metrics.isDeficit
           ? `Shortfall of ${formatCurrency(metrics.deficitDrawdown)}/mo drawn from Assets`
           : `Net surplus of ${formatCurrency(metrics.netSavings)}/mo (${metrics.savingsRatePct.toFixed(1)}% savings rate)`,
@@ -194,18 +319,18 @@ export function LiquidLedgerCanvas({
         amountSuffix: "/mo",
         percentage: metrics.flowPercentages.assetFeedback,
         percentageLabel: "of total monthly inflow",
-        accentColor: "#38bdf8",
+        accentColor: "#0284c7",
         detail: `Estimated monthly investment & interest earnings (${state.assetAnnualYieldPct.toFixed(2)}% APR)`,
       },
       "expenses-pipe": {
         id: "expenses-pipe",
-        name: "Monthly Expenses Outflow",
+        name: "Monthly Expenses Pipe",
         amount: metrics.monthlyExpenses,
         amountSuffix: "/mo",
         percentage: metrics.flowPercentages.expenses,
         percentageLabel: "of total monthly flow",
-        accentColor: "#f97316",
-        detail: "Living & discretionary expenses draining out of the system",
+        accentColor: "#d97706",
+        detail: "Monthly living & discretionary expenses pouring into the Expenses Bucket",
       },
       "debt-payment-pipe": {
         id: "debt-payment-pipe",
@@ -214,7 +339,7 @@ export function LiquidLedgerCanvas({
         amountSuffix: "/mo",
         percentage: metrics.flowPercentages.debtPayment,
         percentageLabel: "of total monthly flow",
-        accentColor: "#a855f7",
+        accentColor: "#4f46e5",
         detail:
           state.liabilities > 0
             ? "Flows into Liabilities tank to reduce your debt balance over time"
@@ -228,8 +353,8 @@ export function LiquidLedgerCanvas({
             amountSuffix: "/mo",
             percentage: metrics.flowPercentages.deficitSiphon,
             percentageLabel: "of total monthly flow",
-            accentColor: "#ef4444",
-            detail: "Expenses + debt exceed inflows; draining Assets tank to cover shortfall",
+            accentColor: "#dc2626",
+            detail: "Outflows exceed inflows; draining Assets tank upward to cover shortfall",
           }
         : {
             id: "savings-pipe",
@@ -238,7 +363,7 @@ export function LiquidLedgerCanvas({
             amountSuffix: "/mo",
             percentage: metrics.flowPercentages.netSavings,
             percentageLabel: "of total monthly flow",
-            accentColor: "#10b981",
+            accentColor: "#059669",
             detail: "Monthly surplus flowing into the Assets tank to grow net worth",
           },
     };
@@ -257,7 +382,7 @@ export function LiquidLedgerCanvas({
     }
 
     return map;
-  }, [state, metrics, totalBalanceVolume]);
+  }, [state, metrics, totalBalanceVolume, elapsedMonths]);
 
   const handlePointerMove = (e: React.MouseEvent<SVGElement>) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -281,222 +406,244 @@ export function LiquidLedgerCanvas({
     style: { cursor: "pointer", outline: "none" } as React.CSSProperties,
   });
 
-  // Compute liquid surface Y coordinates
-  const assetsSurfaceY =
-    state.assets > 0 ? TANK_BOTTOM_Y - metrics.assetsFillRatio * TANK_H : TANK_BOTTOM_Y;
-  const liabSurfaceY =
-    state.liabilities > 0 ? TANK_BOTTOM_Y - metrics.liabilitiesFillRatio * TANK_H : TANK_BOTTOM_Y;
+  // Exact graduated linear surface Y for Assets & Liabilities (shared scale!)
+  const assetsFluidPx = state.assets > 0 ? Math.max(3, metrics.assetsFillRatio * TANK_H) : 0;
+  const assetsSurfaceY = TANK_BOTTOM_Y - assetsFluidPx;
+
+  const liabFluidPx = state.liabilities > 0 ? Math.max(3, metrics.liabilitiesFillRatio * TANK_H) : 0;
+  const liabSurfaceY = TANK_BOTTOM_Y - liabFluidPx;
+
+  const expFluidPx =
+    state.cumulativeExpenses > 0 ? Math.max(4, metrics.expensesBucketFillRatio * EXP_H) : 0;
+  const expSurfaceY = EXP_BOTTOM_Y - expFluidPx;
 
   const funnelFluidTopY =
-    FUNNEL_NECK_Y - metrics.funnelFillRatio * (FUNNEL_NECK_Y - FUNNEL_TOP_Y - 12);
+    FUNNEL_NECK_Y - metrics.funnelFillRatio * (FUNNEL_NECK_Y - FUNNEL_TOP_Y - 14);
 
-  // Wave amplitudes respond to flow activity
-  const assetWaveAmp = state.assets > 0 ? (isSimulating ? 5.2 : 3.2) : 0;
-  const liabWaveAmp = state.liabilities > 0 ? (isSimulating ? 4.8 : 2.8) : 0;
-  const funnelWaveAmp = metrics.totalInflow > 0 ? (isSimulating ? 4.2 : 2.6) : 1.0;
+  // Subtle, realistic surface wave amplitudes
+  const assetWaveAmp = state.assets > 0 ? (isSimulating ? 2.8 : 1.6) : 0;
+  const liabWaveAmp = state.liabilities > 0 ? (isSimulating ? 2.6 : 1.5) : 0;
+  const expWaveAmp = state.cumulativeExpenses > 0 ? (isSimulating ? 2.4 : 1.4) : 0;
+  const funnelWaveAmp = metrics.totalInflow > 0 ? (isSimulating ? 2.4 : 1.4) : 0.6;
 
-  // Dash animation offsets for flowing liquids
   const dashFlowForward = -(phase * 22);
   const dashFlowReverse = phase * 22;
 
-  // Income stream horizontal distribution across the funnel top
+  // Income overhead rectangular nozzles positioned cleanly across funnel opening
   const streamCount = Math.max(state.incomeStreams.length, 1);
   const incomePositions = state.incomeStreams.map((stream, index) => {
-    const span = 150;
+    const startX = FUNNEL_CX - 34;
+    const endX = FUNNEL_CX + 82;
     const x =
       streamCount === 1
-        ? FUNNEL_CX + 16
-        : FUNNEL_CX - span / 2 + 24 + (index / (streamCount - 1)) * (span - 16);
+        ? FUNNEL_CX + 18
+        : startX + (index / (streamCount - 1)) * (endX - startX);
     return { stream, x };
   });
 
-  // Pipe SVG paths
-  const feedbackPipePath = `M ${ASSETS_LEFT + 2} 452 C 138 452, 118 430, 118 370 L 118 118 C 118 76, 152 62, 206 62 L 268 62 C 296 62, 304 82, 304 114 L 304 ${FUNNEL_TOP_Y + 6}`;
-  const expensesPipePath = `M ${FUNNEL_CX - 46} 274 C 280 274, 215 280, 174 304 C 138 324, 96 348, 86 392`;
-  const debtPipePath = `M ${FUNNEL_CX + 46} 274 C 545 274, 650 274, 718 286 C 756 293, ${LIAB_CX} 308, ${LIAB_CX} ${Math.min(liabSurfaceY + 8, TANK_BOTTOM_Y - 12)}`;
-  const savingsPipeBottomY = Math.min(assetsSurfaceY + 10, TANK_BOTTOM_Y - 10);
-  const savingsPipePath = `M ${FUNNEL_CX} ${FUNNEL_COLLAR_BOTTOM_Y - 4} L ${FUNNEL_CX} ${savingsPipeBottomY}`;
+  // Orthogonal 90-degree rectangular pipe centerlines (sharp mitered corners!)
+  const feedbackPipePath = `M ${ASSETS_LEFT} 418 L 284 418 L 284 58 L 392 58 L 392 84`;
+  const expensesPipePath = `M ${FUNNEL_CX - FUNNEL_NECK_HALF_W} 238 L ${EXP_CX} 238 L ${EXP_CX} 436`;
+  const debtPipePath = `M ${FUNNEL_CX + FUNNEL_NECK_HALF_W} 238 L ${LIAB_CX} 238 L ${LIAB_CX} 302`;
+  const savingsPipePath = metrics.isDeficit
+    ? `M ${FUNNEL_CX} ${FUNNEL_MANIFOLD_BOTTOM_Y} L ${FUNNEL_CX} ${Math.min(assetsSurfaceY + 26, TANK_BOTTOM_Y - 12)}`
+    : `M ${FUNNEL_CX} ${FUNNEL_MANIFOLD_BOTTOM_Y} L ${FUNNEL_CX} 302`;
 
   const activeTooltip = hoveredId ? hoverMap[hoveredId] : null;
-  const containerWidth = containerRef.current?.clientWidth ?? 900;
-  const containerHeight = containerRef.current?.clientHeight ?? 580;
-
+  const containerWidth = containerRef.current?.clientWidth ?? 960;
+  const containerHeight = containerRef.current?.clientHeight ?? 680;
   const clampedTooltipX = Math.min(Math.max(tooltipPos.x + 16, 12), Math.max(12, containerWidth - 270));
   const clampedTooltipY = Math.min(Math.max(tooltipPos.y - 24, 12), Math.max(12, containerHeight - 140));
 
   const isHighlighted = (id: string) => hoveredId === id;
-  const dimOpacity = (id: string) => (hoveredId && hoveredId !== id ? 0.58 : 1);
+  const dimOpacity = (id: string) => (hoveredId && hoveredId !== id ? 0.55 : 1);
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full overflow-hidden rounded-3xl border border-sky-200/60 dark:border-slate-700/70 bg-gradient-to-br from-slate-50 via-sky-50/50 to-indigo-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-sky-950/50 shadow-xl backdrop-blur-xl"
+      className="relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-gradient-to-b from-white via-slate-50/80 to-slate-100/70 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 shadow-sm"
       data-testid="liquid-ledger-stage"
     >
-      {/* Subtle studio ambient backdrop lighting */}
-      <div
-        className="pointer-events-none absolute -top-24 left-1/4 h-72 w-72 rounded-full bg-sky-400/15 blur-3xl dark:bg-sky-500/15"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute bottom-0 right-1/6 h-72 w-72 rounded-full bg-rose-400/12 blur-3xl dark:bg-rose-500/10"
-        aria-hidden="true"
-      />
+      {/* Subtle architectural header bar inside the stage */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80 px-5 py-2.5 text-xs">
+        <div className="flex items-center gap-4 text-slate-600 dark:text-slate-400">
+          <span className="font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+            Hydraulic Cash Flow Schematic
+          </span>
+          <span className="hidden sm:inline text-slate-400 dark:text-slate-600">|</span>
+          <span className="hidden sm:inline tabular-nums">
+            Shared Tank Scale: <strong className="text-slate-700 dark:text-slate-300">$0 – {formatScaleTick(metrics.tankCapacity)}</strong>
+          </span>
+        </div>
+        <div className="flex items-center gap-4 tabular-nums">
+          <span className="text-slate-500 dark:text-slate-400">
+            Net Worth:{" "}
+            <strong className={metrics.netWorth >= 0 ? "text-sky-700 dark:text-sky-300" : "text-rose-600 dark:text-rose-400"} data-testid="stage-net-worth">
+              {formatCurrency(metrics.netWorth)}
+            </strong>
+          </span>
+          <span className="text-slate-400 dark:text-slate-600">|</span>
+          <span className="text-slate-500 dark:text-slate-400">
+            Monthly Net:{" "}
+            <strong className={metrics.isDeficit ? "text-rose-600 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400"} data-testid="stage-net-cashflow">
+              {metrics.isDeficit ? `-${formatCurrency(metrics.deficitDrawdown)}/mo` : `+${formatCurrency(metrics.netSavings)}/mo`}
+            </strong>
+          </span>
+        </div>
+      </div>
 
       <svg
         viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
         className="relative z-10 block h-auto w-full select-none"
         role="img"
-        aria-label="Liquid Ledger interactive fluid visualization of Assets, Liabilities, and Cash Flow"
+        aria-label="Liquid Ledger hydraulic financial schematic showing Assets tank, Liabilities tank, Expenses bucket, and Cash Flow Funnel"
       >
         <defs>
-          {/* Glow filter for hover & active streams */}
-          <filter id="liquid-glow" x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
+          {/* Subtle architectural blueprint grid pattern */}
+          <pattern id="ledger-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+            <path
+              d="M 32 0 L 0 0 0 32"
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.035"
+              strokeWidth="1"
+            />
+          </pattern>
+
+          {/* Subtle hover glow */}
+          <filter id="hover-highlight" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#0284c7" floodOpacity="0.35" />
           </filter>
 
-          <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="8" />
-          </filter>
-
-          {/* 3D Glass Wall Gradients */}
-          <linearGradient id="glass-body-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.48" />
-            <stop offset="14%" stopColor="#e0f2fe" stopOpacity="0.12" />
+          {/* Institutional Glass Wall Gradients */}
+          <linearGradient id="arch-glass-bg" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.16" />
+            <stop offset="10%" stopColor="#ffffff" stopOpacity="0.28" />
             <stop offset="50%" stopColor="#ffffff" stopOpacity="0.04" />
-            <stop offset="86%" stopColor="#e0f2fe" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.42" />
+            <stop offset="90%" stopColor="#ffffff" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#94a3b8" stopOpacity="0.18" />
           </linearGradient>
 
-          <linearGradient id="glass-specular-left" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.52" />
+          <linearGradient id="arch-glass-sheen" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.38" />
             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
           </linearGradient>
 
-          <linearGradient id="glass-specular-right" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.34" />
+          {/* Assets Sapphire-Steel Fluid */}
+          <linearGradient id="assets-liquid-front" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.88" />
+            <stop offset="50%" stopColor="#0284c7" stopOpacity="0.93" />
+            <stop offset="100%" stopColor="#075985" stopOpacity="0.97" />
+          </linearGradient>
+          <linearGradient id="assets-liquid-back" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#0c4a6e" stopOpacity="0.72" />
           </linearGradient>
 
-          {/* Assets Blue Fluid Gradients */}
-          <linearGradient id="assets-fluid-front" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.88" />
-            <stop offset="45%" stopColor="#0284c7" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#0369a1" stopOpacity="0.97" />
+          {/* Liabilities Institutional Rose-Crimson Fluid */}
+          <linearGradient id="liab-liquid-front" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#fb7185" stopOpacity="0.85" />
+            <stop offset="50%" stopColor="#e11d48" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#9f1239" stopOpacity="0.96" />
           </linearGradient>
-          <linearGradient id="assets-fluid-back" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#075985" stopOpacity="0.8" />
-          </linearGradient>
-
-          {/* Liabilities Light Reddish Fluid Gradients */}
-          <linearGradient id="liab-fluid-front" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#fda4af" stopOpacity="0.88" />
-            <stop offset="48%" stopColor="#fb7185" stopOpacity="0.9" />
-            <stop offset="100%" stopColor="#e11d48" stopOpacity="0.94" />
-          </linearGradient>
-          <linearGradient id="liab-fluid-back" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#fecdd3" stopOpacity="0.68" />
-            <stop offset="100%" stopColor="#be123c" stopOpacity="0.78" />
+          <linearGradient id="liab-liquid-back" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#fda4af" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#881337" stopOpacity="0.72" />
           </linearGradient>
 
-          {/* Cash Flow Funnel Fluid Gradient */}
-          <linearGradient id="funnel-fluid-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor={metrics.isDeficit ? "#fb923c" : "#2dd4bf"} stopOpacity="0.88" />
-            <stop offset="100%" stopColor={metrics.isDeficit ? "#e11d48" : "#0284c7"} stopOpacity="0.94" />
+          {/* Expenses Warm Amber-Copper Fluid */}
+          <linearGradient id="exp-liquid-front" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.86" />
+            <stop offset="55%" stopColor="#d97706" stopOpacity="0.92" />
+            <stop offset="100%" stopColor="#92400e" stopOpacity="0.96" />
           </linearGradient>
 
-          {/* Clip paths for 3D cylindrical tanks */}
-          <clipPath id="assets-tank-clip">
-            <path
-              d={`M ${ASSETS_LEFT + 3} ${TANK_TOP_Y} L ${ASSETS_LEFT + 3} ${TANK_BOTTOM_Y} A ${TANK_RX - 3} ${TANK_RY} 0 0 0 ${ASSETS_RIGHT - 3} ${TANK_BOTTOM_Y} L ${ASSETS_RIGHT - 3} ${TANK_TOP_Y} Z`}
+          {/* Funnel Pool Fluid */}
+          <linearGradient id="funnel-liquid" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={metrics.isDeficit ? "#ea580c" : "#0d9488"} stopOpacity="0.86" />
+            <stop offset="100%" stopColor={metrics.isDeficit ? "#be123c" : "#0369a1"} stopOpacity="0.94" />
+          </linearGradient>
+
+          {/* Clip Paths */}
+          <clipPath id="assets-rect-clip">
+            <rect x={ASSETS_LEFT + 2} y={TANK_TOP_Y + 2} width={TANK_W - 4} height={TANK_H - 4} rx={3} />
+          </clipPath>
+
+          <clipPath id="liab-rect-clip">
+            <rect x={LIAB_LEFT + 2} y={TANK_TOP_Y + 2} width={TANK_W - 4} height={TANK_H - 4} rx={3} />
+          </clipPath>
+
+          <clipPath id="exp-bucket-clip">
+            <polygon
+              points={`${EXP_CX - EXP_TOP_HALF_W + 3},${EXP_TOP_Y + 3} ${EXP_CX + EXP_TOP_HALF_W - 3},${EXP_TOP_Y + 3} ${EXP_CX + EXP_BOTTOM_HALF_W - 3},${EXP_BOTTOM_Y - 3} ${EXP_CX - EXP_BOTTOM_HALF_W + 3},${EXP_BOTTOM_Y - 3}`}
             />
           </clipPath>
 
-          <clipPath id="liab-tank-clip">
-            <path
-              d={`M ${LIAB_LEFT + 3} ${TANK_TOP_Y} L ${LIAB_LEFT + 3} ${TANK_BOTTOM_Y} A ${TANK_RX - 3} ${TANK_RY} 0 0 0 ${LIAB_RIGHT - 3} ${TANK_BOTTOM_Y} L ${LIAB_RIGHT - 3} ${TANK_TOP_Y} Z`}
-            />
-          </clipPath>
-
-          <clipPath id="funnel-clip">
-            <path
-              d={`M ${FUNNEL_CX - FUNNEL_TOP_RX + 4} ${FUNNEL_TOP_Y} Q ${FUNNEL_CX - 102} 225, ${FUNNEL_CX - 46} ${FUNNEL_NECK_Y} L ${FUNNEL_CX - 46} ${FUNNEL_COLLAR_BOTTOM_Y} L ${FUNNEL_CX + 46} ${FUNNEL_COLLAR_BOTTOM_Y} L ${FUNNEL_CX + 46} ${FUNNEL_NECK_Y} Q ${FUNNEL_CX + 102} 225, ${FUNNEL_CX + FUNNEL_TOP_RX - 4} ${FUNNEL_TOP_Y} Z`}
+          <clipPath id="funnel-hopper-clip">
+            <polygon
+              points={`${FUNNEL_CX - FUNNEL_HALF_W + 3},${FUNNEL_TOP_Y + 2} ${FUNNEL_CX + FUNNEL_HALF_W - 3},${FUNNEL_TOP_Y + 2} ${FUNNEL_CX + FUNNEL_NECK_HALF_W - 2},${FUNNEL_NECK_Y} ${FUNNEL_CX - FUNNEL_NECK_HALF_W + 2},${FUNNEL_NECK_Y}`}
             />
           </clipPath>
         </defs>
 
-        {/* Floor Shadows beneath the 3D glass tanks */}
-        <ellipse
-          cx={ASSETS_CX}
-          cy={TANK_BOTTOM_Y + 26}
-          rx={TANK_RX + 8}
-          ry={22}
-          fill="#0284c7"
-          fillOpacity="0.16"
-          filter="url(#soft-shadow)"
-        />
-        <ellipse
-          cx={LIAB_CX}
-          cy={TANK_BOTTOM_Y + 26}
-          rx={TANK_RX + 8}
-          ry={22}
-          fill={state.liabilities === 0 ? "#10b981" : "#f43f5e"}
-          fillOpacity="0.15"
-          filter="url(#soft-shadow)"
+        {/* Subtle technical grid background */}
+        <rect x="0" y="0" width={STAGE_W} height={STAGE_H} fill="url(#ledger-grid)" className="text-slate-900 dark:text-white" />
+
+        {/* Architectural baseline shelf beneath all vessels */}
+        <line
+          x1="44"
+          y1={TANK_BOTTOM_Y + 8}
+          x2={STAGE_W - 44}
+          y2={TANK_BOTTOM_Y + 8}
+          className="stroke-slate-300 dark:stroke-slate-700"
+          strokeWidth="1.5"
         />
 
         {/* ============================================================ */}
-        {/* 1. ASSET EARNINGS FEEDBACK PIPE (Assets Tank -> Funnel Top)  */}
+        {/* 1. ASSET EARNINGS FEEDBACK PIPE (Rectangular 90° Conduit)    */}
         {/* ============================================================ */}
         <g
           {...bindHover("asset-feedback-pipe")}
           opacity={dimOpacity("asset-feedback-pipe")}
-          filter={isHighlighted("asset-feedback-pipe") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("asset-feedback-pipe") ? "url(#hover-highlight)" : undefined}
           data-testid="pipe-asset-feedback"
         >
-          {/* Outer glass tube */}
+          {/* Outer rectangular steel/glass casing */}
           <path
             d={feedbackPipePath}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.35)"
-            strokeWidth={Math.max(metrics.pipeWidths.assetFeedback + 7, 13)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            className="stroke-slate-400/75 dark:stroke-slate-600"
+            strokeWidth={Math.max(metrics.pipeWidths.assetFeedback + 8, 16)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
           />
-          {/* Inner glass cavity */}
+          {/* Inner glass channel */}
           <path
             d={feedbackPipePath}
             fill="none"
-            stroke="rgba(255, 255, 255, 0.25)"
-            strokeWidth={Math.max(metrics.pipeWidths.assetFeedback + 3, 9)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            className="stroke-slate-100 dark:stroke-slate-900"
+            strokeWidth={Math.max(metrics.pipeWidths.assetFeedback + 4, 12)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
           />
-          {/* Animated upward asset-yield fluid stream */}
           {metrics.monthlyAssetEarnings > 0 ? (
             <>
               <path
                 d={feedbackPipePath}
                 fill="none"
-                stroke="#38bdf8"
-                strokeOpacity="0.6"
+                stroke="#0284c7"
+                strokeOpacity="0.8"
                 strokeWidth={metrics.pipeWidths.assetFeedback}
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                strokeLinejoin="miter"
+                strokeLinecap="butt"
               />
               <path
                 d={feedbackPipePath}
                 fill="none"
                 stroke="#bae6fd"
-                strokeWidth={Math.max(metrics.pipeWidths.assetFeedback * 0.55, 3)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray="10 18"
+                strokeWidth={Math.max(metrics.pipeWidths.assetFeedback * 0.4, 2.5)}
+                strokeLinejoin="miter"
+                strokeDasharray="9 14"
                 strokeDashoffset={dashFlowForward}
               />
             </>
@@ -504,147 +651,173 @@ export function LiquidLedgerCanvas({
             <path
               d={feedbackPipePath}
               fill="none"
-              stroke="#94a3b8"
-              strokeOpacity="0.35"
+              className="stroke-slate-300 dark:stroke-slate-700"
               strokeWidth="2"
-              strokeDasharray="5 6"
+              strokeDasharray="4 6"
             />
           )}
 
-          {/* Pipe label pill */}
-          <g transform="translate(36, 174)">
+          {/* Pipe joints & outlet flange */}
+          <PipeFlange x={ASSETS_LEFT} y={418} width={22} horizontal={false} />
+          <PipeFlange x={392} y={84} width={22} horizontal={true} />
+
+          {/* Dripping / pouring stream into Cash Flow Funnel */}
+          <LiquidDripStream
+            x={392}
+            startY={87}
+            endY={funnelFluidTopY + 2}
+            width={metrics.pipeWidths.assetFeedback}
+            color="#0284c7"
+            highlightColor="#e0f2fe"
+            phase={phase}
+          />
+
+          {/* Technical callout tag */}
+          <g transform="translate(182, 134)">
             <rect
               x="0"
               y="0"
-              width="134"
-              height="44"
-              rx="12"
-              className="fill-white/85 dark:fill-slate-900/85 stroke-sky-300/60 dark:stroke-sky-500/40"
+              width="94"
+              height="38"
+              rx="4"
+              className="fill-white/95 dark:fill-slate-900/95 stroke-slate-300 dark:stroke-slate-700"
               strokeWidth="1"
             />
-            <text x="12" y="18" className="fill-slate-500 dark:fill-slate-400 text-[10px] font-semibold uppercase tracking-wider">
+            <text x="8" y="15" className="fill-slate-500 dark:fill-slate-400 text-[9px] font-semibold uppercase tracking-wider">
               Asset Yield
             </text>
-            <text x="12" y="34" className="fill-sky-600 dark:fill-sky-300 text-[12px] font-bold">
+            <text x="8" y="30" className="fill-sky-700 dark:fill-sky-300 text-[11px] font-bold tabular-nums">
               +{formatCurrency(metrics.monthlyAssetEarnings)}/mo
             </text>
           </g>
         </g>
 
         {/* ============================================================ */}
-        {/* 2. EXPENSES OUTFLOW PIPE (Funnel -> Left Drain Basin)        */}
+        {/* 2. EXPENSES PIPE (Rectangular 90° Conduit -> Expenses Bucket)*/}
         {/* ============================================================ */}
         <g
           {...bindHover("expenses-pipe")}
           opacity={dimOpacity("expenses-pipe")}
-          filter={isHighlighted("expenses-pipe") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("expenses-pipe") ? "url(#hover-highlight)" : undefined}
           data-testid="pipe-expenses"
         >
-          {/* Outer glass tube */}
           <path
             d={expensesPipePath}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.35)"
-            strokeWidth={Math.max(metrics.pipeWidths.expenses + 7, 14)}
-            strokeLinecap="round"
+            className="stroke-slate-400/75 dark:stroke-slate-600"
+            strokeWidth={Math.max(metrics.pipeWidths.expenses + 8, 18)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
+          />
+          <path
+            d={expensesPipePath}
+            fill="none"
+            className="stroke-slate-100 dark:stroke-slate-900"
+            strokeWidth={Math.max(metrics.pipeWidths.expenses + 4, 14)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
           />
           {metrics.monthlyExpenses > 0 && (
             <>
               <path
                 d={expensesPipePath}
                 fill="none"
-                stroke="#f97316"
-                strokeOpacity="0.78"
+                stroke="#d97706"
+                strokeOpacity="0.86"
                 strokeWidth={metrics.pipeWidths.expenses}
-                strokeLinecap="round"
+                strokeLinejoin="miter"
+                strokeLinecap="butt"
               />
               <path
                 d={expensesPipePath}
                 fill="none"
-                stroke="#ffedd5"
-                strokeWidth={Math.max(metrics.pipeWidths.expenses * 0.45, 3)}
-                strokeLinecap="round"
-                strokeDasharray="10 16"
+                stroke="#fef3c7"
+                strokeWidth={Math.max(metrics.pipeWidths.expenses * 0.38, 2.5)}
+                strokeLinejoin="miter"
+                strokeDasharray="9 14"
                 strokeDashoffset={dashFlowForward}
               />
             </>
           )}
 
-          {/* Outflow Drain Basin on the far left */}
-          <g transform="translate(86, 404)">
-            <ellipse
-              cx="0"
-              cy="0"
-              rx="42"
-              ry="11"
-              className="fill-orange-500/15 stroke-orange-400/60"
-              strokeWidth="1.5"
+          {/* Flanges */}
+          <PipeFlange x={FUNNEL_CX - FUNNEL_NECK_HALF_W} y={238} width={24} horizontal={false} />
+          <PipeFlange x={EXP_CX} y={436} width={24} horizontal={true} />
+
+          {/* Pouring / dripping fluid from pipe mouth into Expenses Bucket */}
+          <LiquidDripStream
+            x={EXP_CX}
+            startY={439}
+            endY={Math.min(expSurfaceY + 2, EXP_BOTTOM_Y - 6)}
+            width={metrics.pipeWidths.expenses}
+            color="#d97706"
+            highlightColor="#fef3c7"
+            phase={phase + 0.5}
+          />
+
+          {/* Technical callout */}
+          <g transform="translate(154, 256)">
+            <rect
+              x="0"
+              y="0"
+              width="110"
+              height="38"
+              rx="4"
+              className="fill-white/95 dark:fill-slate-900/95 stroke-slate-300 dark:stroke-slate-700"
+              strokeWidth="1"
             />
-            {metrics.monthlyExpenses > 0 && (
-              <ellipse
-                cx="0"
-                cy="0"
-                rx={14 + Math.abs(Math.sin(phase * 1.4)) * 18}
-                ry={3.5 + Math.abs(Math.sin(phase * 1.4)) * 4.5}
-                fill="none"
-                stroke="#fb923c"
-                strokeOpacity="0.7"
-                strokeWidth="1.5"
-              />
-            )}
-            <text
-              x="0"
-              y="28"
-              textAnchor="middle"
-              className="fill-slate-600 dark:fill-slate-300 text-[11px] font-semibold uppercase tracking-wider"
-            >
-              Expenses
+            <text x="8" y="15" className="fill-slate-500 dark:fill-slate-400 text-[9px] font-semibold uppercase tracking-wider">
+              Expenses Flow
             </text>
-            <text
-              x="0"
-              y="45"
-              textAnchor="middle"
-              className="fill-orange-600 dark:fill-orange-400 text-[13px] font-bold"
-            >
+            <text x="8" y="30" className="fill-amber-700 dark:fill-amber-400 text-[11px] font-bold tabular-nums">
               -{formatCurrency(metrics.monthlyExpenses)}/mo
             </text>
           </g>
         </g>
 
         {/* ============================================================ */}
-        {/* 3. DEBT PAYMENT PIPE (Funnel -> Liabilities Tank)            */}
+        {/* 3. DEBT PAYMENT PIPE (Rectangular 90° Conduit -> Liabilities)*/}
         {/* ============================================================ */}
         <g
           {...bindHover("debt-payment-pipe")}
           opacity={dimOpacity("debt-payment-pipe")}
-          filter={isHighlighted("debt-payment-pipe") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("debt-payment-pipe") ? "url(#hover-highlight)" : undefined}
           data-testid="pipe-debt-payment"
         >
-          {/* Outer glass tube */}
           <path
             d={debtPipePath}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.35)"
-            strokeWidth={Math.max(metrics.pipeWidths.debtPayment + 7, 14)}
-            strokeLinecap="round"
+            className="stroke-slate-400/75 dark:stroke-slate-600"
+            strokeWidth={Math.max(metrics.pipeWidths.debtPayment + 8, 18)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
+          />
+          <path
+            d={debtPipePath}
+            fill="none"
+            className="stroke-slate-100 dark:stroke-slate-900"
+            strokeWidth={Math.max(metrics.pipeWidths.debtPayment + 4, 14)}
+            strokeLinejoin="miter"
+            strokeLinecap="butt"
           />
           {metrics.effectiveDebtPayment > 0 ? (
             <>
               <path
                 d={debtPipePath}
                 fill="none"
-                stroke="#8b5cf6"
-                strokeOpacity="0.82"
+                stroke="#4f46e5"
+                strokeOpacity="0.86"
                 strokeWidth={metrics.pipeWidths.debtPayment}
-                strokeLinecap="round"
+                strokeLinejoin="miter"
+                strokeLinecap="butt"
               />
               <path
                 d={debtPipePath}
                 fill="none"
-                stroke="#ede9fe"
-                strokeWidth={Math.max(metrics.pipeWidths.debtPayment * 0.45, 3)}
-                strokeLinecap="round"
-                strokeDasharray="10 16"
+                stroke="#e0e7ff"
+                strokeWidth={Math.max(metrics.pipeWidths.debtPayment * 0.38, 2.5)}
+                strokeLinejoin="miter"
+                strokeDasharray="9 14"
                 strokeDashoffset={dashFlowForward}
               />
             </>
@@ -652,323 +825,436 @@ export function LiquidLedgerCanvas({
             <path
               d={debtPipePath}
               fill="none"
-              stroke="#94a3b8"
-              strokeOpacity="0.3"
+              className="stroke-slate-300 dark:stroke-slate-700"
               strokeWidth="2"
-              strokeDasharray="5 6"
+              strokeDasharray="4 6"
             />
           )}
 
-          {/* Pipe label pill */}
-          <g transform="translate(546, 224)">
+          {/* Flanges */}
+          <PipeFlange x={FUNNEL_CX + FUNNEL_NECK_HALF_W} y={238} width={24} horizontal={false} />
+          <PipeFlange x={LIAB_CX} y={302} width={24} horizontal={true} />
+
+          {/* Pouring / dripping fluid from pipe mouth into Liabilities Tank */}
+          <LiquidDripStream
+            x={LIAB_CX}
+            startY={305}
+            endY={Math.min(liabSurfaceY + 2, TANK_BOTTOM_Y - 6)}
+            width={metrics.pipeWidths.debtPayment}
+            color="#4f46e5"
+            highlightColor="#e0e7ff"
+            phase={phase + 1.1}
+          />
+
+          {/* Technical callout */}
+          <g transform="translate(618, 188)">
             <rect
               x="0"
               y="0"
-              width="148"
-              height="44"
-              rx="12"
-              className="fill-white/85 dark:fill-slate-900/85 stroke-violet-300/60 dark:stroke-violet-500/40"
+              width="124"
+              height="38"
+              rx="4"
+              className="fill-white/95 dark:fill-slate-900/95 stroke-slate-300 dark:stroke-slate-700"
               strokeWidth="1"
             />
-            <text x="12" y="18" className="fill-slate-500 dark:fill-slate-400 text-[10px] font-semibold uppercase tracking-wider">
+            <text x="8" y="15" className="fill-slate-500 dark:fill-slate-400 text-[9px] font-semibold uppercase tracking-wider">
               Debt Payment
             </text>
-            <text x="12" y="34" className="fill-violet-600 dark:fill-violet-300 text-[12px] font-bold">
+            <text x="8" y="30" className="fill-indigo-700 dark:fill-indigo-300 text-[11px] font-bold tabular-nums">
               {formatCurrency(metrics.effectiveDebtPayment)}/mo →
             </text>
           </g>
         </g>
 
         {/* ============================================================ */}
-        {/* 4. NET SAVINGS PIPE / DEFICIT SIPHON (Funnel <-> Assets)     */}
+        {/* 4. NET SAVINGS PIPE / DEFICIT SIPHON (Vertical Rectangular)  */}
         {/* ============================================================ */}
         <g
           {...bindHover("savings-pipe")}
           opacity={dimOpacity("savings-pipe")}
-          filter={isHighlighted("savings-pipe") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("savings-pipe") ? "url(#hover-highlight)" : undefined}
           data-testid="pipe-net-savings"
         >
-          {/* Outer glass tube */}
           <path
             d={savingsPipePath}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.35)"
+            className="stroke-slate-400/75 dark:stroke-slate-600"
             strokeWidth={
               Math.max(
                 metrics.isDeficit
-                  ? metrics.pipeWidths.deficitSiphon + 7
-                  : metrics.pipeWidths.netSavings + 7,
+                  ? metrics.pipeWidths.deficitSiphon + 8
+                  : metrics.pipeWidths.netSavings + 8,
+                18,
+              )
+            }
+            strokeLinecap="butt"
+          />
+          <path
+            d={savingsPipePath}
+            fill="none"
+            className="stroke-slate-100 dark:stroke-slate-900"
+            strokeWidth={
+              Math.max(
+                metrics.isDeficit
+                  ? metrics.pipeWidths.deficitSiphon + 4
+                  : metrics.pipeWidths.netSavings + 4,
                 14,
               )
             }
-            strokeLinecap="round"
+            strokeLinecap="butt"
           />
 
           {metrics.isDeficit ? (
             <>
-              {/* Deficit: fluid drains UPWARD out of Assets tank */}
               <path
                 d={savingsPipePath}
                 fill="none"
-                stroke="#ef4444"
-                strokeOpacity="0.86"
+                stroke="#dc2626"
+                strokeOpacity="0.88"
                 strokeWidth={metrics.pipeWidths.deficitSiphon}
-                strokeLinecap="round"
+                strokeLinecap="butt"
               />
               <path
                 d={savingsPipePath}
                 fill="none"
-                stroke="#fecaca"
-                strokeWidth={Math.max(metrics.pipeWidths.deficitSiphon * 0.45, 3)}
-                strokeLinecap="round"
-                strokeDasharray="9 14"
+                stroke="#fee2e2"
+                strokeWidth={Math.max(metrics.pipeWidths.deficitSiphon * 0.38, 2.5)}
+                strokeDasharray="8 13"
                 strokeDashoffset={dashFlowReverse}
               />
-              {/* Deficit pill badge */}
-              <g transform={`translate(${FUNNEL_CX + 22}, 296)`}>
+              <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
+              <g transform={`translate(${FUNNEL_CX + 20}, 268)`}>
                 <rect
                   x="0"
                   y="0"
-                  width="156"
+                  width="136"
                   height="38"
-                  rx="10"
-                  className="fill-red-50/95 dark:fill-red-950/90 stroke-red-400/70"
-                  strokeWidth="1.2"
+                  rx="4"
+                  className="fill-rose-50 dark:fill-rose-950/90 stroke-rose-300 dark:stroke-rose-700"
+                  strokeWidth="1"
                 />
-                <text x="10" y="15" className="fill-red-600 dark:fill-red-300 text-[10px] font-bold uppercase tracking-wider">
+                <text x="8" y="15" className="fill-rose-700 dark:fill-rose-300 text-[9px] font-bold uppercase tracking-wider">
                   ↑ Deficit Drawdown
                 </text>
-                <text x="10" y="30" className="fill-red-700 dark:fill-red-200 text-[12px] font-bold">
+                <text x="8" y="30" className="fill-rose-800 dark:fill-rose-200 text-[11px] font-bold tabular-nums">
                   -{formatCurrency(metrics.deficitDrawdown)}/mo
                 </text>
               </g>
             </>
           ) : metrics.netSavings > 0 ? (
             <>
-              {/* Surplus: fluid pours DOWNWARD into Assets tank */}
               <path
                 d={savingsPipePath}
                 fill="none"
-                stroke="#10b981"
-                strokeOpacity="0.85"
+                stroke="#059669"
+                strokeOpacity="0.88"
                 strokeWidth={metrics.pipeWidths.netSavings}
-                strokeLinecap="round"
+                strokeLinecap="butt"
               />
               <path
                 d={savingsPipePath}
                 fill="none"
                 stroke="#d1fae5"
-                strokeWidth={Math.max(metrics.pipeWidths.netSavings * 0.45, 3)}
-                strokeLinecap="round"
-                strokeDasharray="9 14"
+                strokeWidth={Math.max(metrics.pipeWidths.netSavings * 0.38, 2.5)}
+                strokeDasharray="8 13"
                 strokeDashoffset={dashFlowForward}
               />
-              {/* Net Savings pill badge */}
-              <g transform={`translate(${FUNNEL_CX + 22}, 296)`}>
+              <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
+              <PipeFlange x={FUNNEL_CX} y={302} width={24} horizontal={true} />
+              <LiquidDripStream
+                x={FUNNEL_CX}
+                startY={305}
+                endY={Math.min(assetsSurfaceY + 2, TANK_BOTTOM_Y - 6)}
+                width={metrics.pipeWidths.netSavings}
+                color="#059669"
+                highlightColor="#d1fae5"
+                phase={phase + 0.3}
+              />
+              <g transform={`translate(${FUNNEL_CX + 20}, 268)`}>
                 <rect
                   x="0"
                   y="0"
-                  width="142"
+                  width="124"
                   height="38"
-                  rx="10"
-                  className="fill-emerald-50/95 dark:fill-emerald-950/90 stroke-emerald-400/60"
+                  rx="4"
+                  className="fill-emerald-50 dark:fill-emerald-950/90 stroke-emerald-300 dark:stroke-emerald-700"
                   strokeWidth="1"
                 />
-                <text x="10" y="15" className="fill-emerald-600 dark:fill-emerald-300 text-[10px] font-bold uppercase tracking-wider">
+                <text x="8" y="15" className="fill-emerald-700 dark:fill-emerald-300 text-[9px] font-bold uppercase tracking-wider">
                   ↓ Net Savings
                 </text>
-                <text x="10" y="30" className="fill-emerald-700 dark:fill-emerald-200 text-[12px] font-bold">
+                <text x="8" y="30" className="fill-emerald-800 dark:fill-emerald-200 text-[11px] font-bold tabular-nums">
                   +{formatCurrency(metrics.netSavings)}/mo
                 </text>
               </g>
             </>
           ) : (
-            <path
-              d={savingsPipePath}
-              fill="none"
-              stroke="#94a3b8"
-              strokeOpacity="0.3"
-              strokeWidth="2"
-              strokeDasharray="4 6"
-            />
+            <>
+              <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
+              <PipeFlange x={FUNNEL_CX} y={302} width={24} horizontal={true} />
+            </>
           )}
         </g>
 
         {/* ============================================================ */}
-        {/* 5. ASSETS TANK (3D Glass Cylinder with Blue Fluid)           */}
+        {/* 5. EXPENSES COLLECTION BUCKET (Left Vessel)                  */}
+        {/* ============================================================ */}
+        <g
+          {...bindHover("expenses-bucket")}
+          opacity={dimOpacity("expenses-bucket")}
+          filter={isHighlighted("expenses-bucket") ? "url(#hover-highlight)" : undefined}
+          data-testid="bucket-expenses"
+        >
+          {/* Tapered bucket glass/steel body */}
+          <polygon
+            points={`${EXP_CX - EXP_TOP_HALF_W},${EXP_TOP_Y} ${EXP_CX + EXP_TOP_HALF_W},${EXP_TOP_Y} ${EXP_CX + EXP_BOTTOM_HALF_W},${EXP_BOTTOM_Y} ${EXP_CX - EXP_BOTTOM_HALF_W},${EXP_BOTTOM_Y}`}
+            fill="url(#arch-glass-bg)"
+            className="stroke-slate-400 dark:stroke-slate-600"
+            strokeWidth="1.6"
+          />
+
+          {/* Collected Amber Expense Fluid inside Bucket */}
+          {state.cumulativeExpenses > 0 && (
+            <g clipPath="url(#exp-bucket-clip)">
+              <path
+                d={buildWavePath(
+                  EXP_CX - EXP_TOP_HALF_W,
+                  EXP_CX + EXP_TOP_HALF_W,
+                  expSurfaceY,
+                  EXP_BOTTOM_Y + 4,
+                  phase * 1.05,
+                  expWaveAmp,
+                  2.2,
+                )}
+                fill="url(#exp-liquid-front)"
+              />
+              <path
+                d={buildWaveCrestPath(
+                  EXP_CX - EXP_TOP_HALF_W,
+                  EXP_CX + EXP_TOP_HALF_W,
+                  expSurfaceY,
+                  phase * 1.05,
+                  expWaveAmp,
+                  2.2,
+                )}
+                fill="none"
+                stroke="#fef3c7"
+                strokeOpacity="0.7"
+                strokeWidth="1.5"
+              />
+            </g>
+          )}
+
+          {/* Top machined rim & side bucket brackets */}
+          <rect
+            x={EXP_CX - EXP_TOP_HALF_W - 6}
+            y={EXP_TOP_Y - 4}
+            width={EXP_TOP_HALF_W * 2 + 12}
+            height={7}
+            rx={2}
+            className="fill-slate-300 dark:fill-slate-600 stroke-slate-500/70"
+            strokeWidth="1"
+          />
+          <rect
+            x={EXP_CX - EXP_BOTTOM_HALF_W - 4}
+            y={EXP_BOTTOM_Y}
+            width={EXP_BOTTOM_HALF_W * 2 + 8}
+            height={7}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-700"
+          />
+
+          {/* Bucket Footer Readout */}
+          <g transform={`translate(${EXP_CX}, ${EXP_BOTTOM_Y + 30})`}>
+            <text
+              x="0"
+              y="0"
+              textAnchor="middle"
+              className="fill-slate-500 dark:fill-slate-400 text-[10.5px] font-bold uppercase tracking-[0.14em]"
+            >
+              Expenses Bucket
+            </text>
+            <text
+              x="0"
+              y="22"
+              textAnchor="middle"
+              className="fill-amber-700 dark:fill-amber-400 text-[18px] font-bold tabular-nums"
+              data-testid="value-expenses-bucket"
+            >
+              {formatCurrency(state.cumulativeExpenses)}
+            </text>
+            <text
+              x="0"
+              y="37"
+              textAnchor="middle"
+              className="fill-slate-400 dark:fill-slate-500 text-[10px] tabular-nums"
+            >
+              {formatCurrency(metrics.monthlyExpenses)}/mo outflow
+            </text>
+          </g>
+        </g>
+
+        {/* ============================================================ */}
+        {/* 6. ASSETS TANK (Tall Graduated Vessel, Shared $K/$M Scale)   */}
         {/* ============================================================ */}
         <g
           {...bindHover("assets-tank")}
           opacity={dimOpacity("assets-tank")}
-          filter={isHighlighted("assets-tank") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("assets-tank") ? "url(#hover-highlight)" : undefined}
           data-testid="tank-assets"
         >
-          {/* Back rim ellipse */}
-          <ellipse
-            cx={ASSETS_CX}
-            cy={TANK_TOP_Y}
-            rx={TANK_RX}
-            ry={TANK_RY}
-            fill="rgba(186, 230, 253, 0.14)"
-            stroke="rgba(125, 211, 252, 0.55)"
-            strokeWidth="1.5"
+          {/* Outer architectural glass vessel */}
+          <rect
+            x={ASSETS_LEFT}
+            y={TANK_TOP_Y}
+            width={TANK_W}
+            height={TANK_H}
+            rx={4}
+            fill="url(#arch-glass-bg)"
+            className="stroke-slate-400 dark:stroke-slate-600"
+            strokeWidth="1.6"
           />
 
-          {/* Tank interior glass background */}
-          <path
-            d={`M ${ASSETS_LEFT} ${TANK_TOP_Y} L ${ASSETS_LEFT} ${TANK_BOTTOM_Y} A ${TANK_RX} ${TANK_RY} 0 0 0 ${ASSETS_RIGHT} ${TANK_BOTTOM_Y} L ${ASSETS_RIGHT} ${TANK_TOP_Y} Z`}
-            fill="url(#glass-body-grad)"
-            stroke="rgba(125, 211, 252, 0.5)"
-            strokeWidth="1.5"
-          />
-
-          {/* Animated Blue Fluid inside Assets Tank */}
+          {/* Animated Sapphire-Blue Fluid */}
           {state.assets > 0 && (
-            <g clipPath="url(#assets-tank-clip)">
-              {/* Back wave layer */}
+            <g clipPath="url(#assets-rect-clip)">
               <path
                 d={buildWavePath(
                   ASSETS_LEFT,
                   ASSETS_RIGHT,
-                  assetsSurfaceY - 2,
-                  TANK_BOTTOM_Y + TANK_RY + 4,
-                  phase * 0.85 + 1.4,
+                  assetsSurfaceY - 1.5,
+                  TANK_BOTTOM_Y + 4,
+                  phase * 0.85 + 1.3,
                   assetWaveAmp * 0.85,
                   2.1,
                 )}
-                fill="url(#assets-fluid-back)"
+                fill="url(#assets-liquid-back)"
               />
-              {/* 3D Elliptical Liquid Meniscus Top */}
-              <ellipse
-                cx={ASSETS_CX}
-                cy={assetsSurfaceY + 1}
-                rx={TANK_RX - 3}
-                ry={14}
-                fill="#7dd3fc"
-                fillOpacity="0.52"
-              />
-              {/* Front wave layer */}
               <path
                 d={buildWavePath(
                   ASSETS_LEFT,
                   ASSETS_RIGHT,
-                  assetsSurfaceY + 2,
-                  TANK_BOTTOM_Y + TANK_RY + 4,
+                  assetsSurfaceY + 1,
+                  TANK_BOTTOM_Y + 4,
                   phase,
                   assetWaveAmp,
                   2,
                 )}
-                fill="url(#assets-fluid-front)"
+                fill="url(#assets-liquid-front)"
               />
-              {/* Specular wave crest highlight */}
               <path
                 d={buildWaveCrestPath(
                   ASSETS_LEFT,
                   ASSETS_RIGHT,
-                  assetsSurfaceY + 2,
+                  assetsSurfaceY + 1,
                   phase,
                   assetWaveAmp,
                   2,
                 )}
                 fill="none"
                 stroke="#e0f2fe"
-                strokeOpacity="0.72"
-                strokeWidth="2"
+                strokeOpacity="0.78"
+                strokeWidth="1.6"
               />
-              {/* Splash ripple where Net Savings pours in */}
-              {!metrics.isDeficit && metrics.netSavings > 0 && (
-                <ellipse
-                  cx={ASSETS_CX}
-                  cy={assetsSurfaceY + 2}
-                  rx={12 + Math.abs(Math.sin(phase * 1.8)) * 24}
-                  ry={3 + Math.abs(Math.sin(phase * 1.8)) * 5}
-                  fill="none"
-                  stroke="#e0f2fe"
-                  strokeOpacity="0.65"
-                  strokeWidth="1.5"
-                />
-              )}
-              {/* Rising micro-bubbles */}
-              {ASSET_BUBBLES.map((b, idx) => {
-                const fluidHeight = Math.max(TANK_BOTTOM_Y - assetsSurfaceY, 1);
-                if (fluidHeight < 28) return null;
-                const progress = ((phase * 0.08 * b.speed + b.phase) % 1);
-                const cy = TANK_BOTTOM_Y - progress * (fluidHeight - 14);
-                const cx = ASSETS_CX + b.xOffset + Math.sin(phase + idx * 2) * 5;
-                return (
-                  <circle
-                    key={idx}
-                    cx={cx}
-                    cy={cy}
-                    r={b.size}
-                    fill="#e0f2fe"
-                    fillOpacity={(1 - progress) * 0.45}
-                  />
-                );
-              })}
             </g>
           )}
 
-          {/* Etched volume measurement ticks */}
-          {[0.25, 0.5, 0.75].map((tick) => {
-            const y = TANK_BOTTOM_Y - tick * TANK_H;
+          {/* Graduated Shared Scale Markings ($K / $M) */}
+          {metrics.scaleTicks.map((tickValue, idx) => {
+            const ratio = idx / (metrics.scaleTicks.length - 1);
+            const y = TANK_BOTTOM_Y - ratio * TANK_H;
+            return (
+              <g key={idx} pointerEvents="none">
+                {idx > 0 && idx < metrics.scaleTicks.length - 1 && (
+                  <line
+                    x1={ASSETS_LEFT + 2}
+                    y1={y}
+                    x2={ASSETS_RIGHT - 2}
+                    y2={y}
+                    className="stroke-slate-400/25 dark:stroke-slate-500/25"
+                    strokeWidth="1"
+                    strokeDasharray="3 4"
+                  />
+                )}
+                <line
+                  x1={ASSETS_LEFT}
+                  y1={y}
+                  x2={ASSETS_LEFT + 11}
+                  y2={y}
+                  className="stroke-slate-500 dark:stroke-slate-400"
+                  strokeWidth="1.4"
+                />
+                <text
+                  x={ASSETS_LEFT - 7}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium tabular-nums"
+                >
+                  {formatScaleTick(tickValue)}
+                </text>
+              </g>
+            );
+          })}
+          {/* Minor intermediate ticks */}
+          {[0.125, 0.375, 0.625, 0.875].map((r) => {
+            const y = TANK_BOTTOM_Y - r * TANK_H;
             return (
               <line
-                key={tick}
-                x1={ASSETS_LEFT + 10}
+                key={r}
+                x1={ASSETS_LEFT}
                 y1={y}
-                x2={ASSETS_LEFT + 22}
+                x2={ASSETS_LEFT + 6}
                 y2={y}
-                stroke="rgba(255,255,255,0.45)"
-                strokeWidth="1.5"
-                strokeLinecap="round"
+                className="stroke-slate-400/70 dark:stroke-slate-500/70"
+                strokeWidth="1"
               />
             );
           })}
 
-          {/* Front glass specular reflections */}
+          {/* Subtle vertical frosted glass sheen */}
           <rect
-            x={ASSETS_LEFT + 10}
-            y={TANK_TOP_Y + 12}
-            width="24"
-            height={TANK_H - 18}
-            rx="10"
-            fill="url(#glass-specular-left)"
-            pointerEvents="none"
-          />
-          <rect
-            x={ASSETS_RIGHT - 28}
-            y={TANK_TOP_Y + 12}
+            x={ASSETS_LEFT + 8}
+            y={TANK_TOP_Y + 8}
             width="16"
-            height={TANK_H - 18}
-            rx="8"
-            fill="url(#glass-specular-right)"
+            height={TANK_H - 16}
+            rx="2"
+            fill="url(#arch-glass-sheen)"
             pointerEvents="none"
           />
 
-          {/* Front glass rim highlight */}
-          <path
-            d={`M ${ASSETS_LEFT} ${TANK_TOP_Y} A ${TANK_RX} ${TANK_RY} 0 0 0 ${ASSETS_RIGHT} ${TANK_TOP_Y}`}
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.78)"
-            strokeWidth="2.2"
+          {/* Top steel bezel & base pedestal */}
+          <rect
+            x={ASSETS_LEFT - 4}
+            y={TANK_TOP_Y - 3}
+            width={TANK_W + 8}
+            height={5}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-600"
+          />
+          <rect
+            x={ASSETS_LEFT - 6}
+            y={TANK_BOTTOM_Y}
+            width={TANK_W + 12}
+            height={7}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-700"
           />
 
-          {/* Assets Tank Label & Value */}
-          <g transform={`translate(${ASSETS_CX}, ${TANK_BOTTOM_Y + 46})`}>
+          {/* Assets Readout Footer */}
+          <g transform={`translate(${ASSETS_CX}, ${TANK_BOTTOM_Y + 30})`}>
             <text
               x="0"
               y="0"
               textAnchor="middle"
-              className="fill-slate-500 dark:fill-slate-400 text-[12px] font-bold uppercase tracking-[0.16em]"
+              className="fill-slate-500 dark:fill-slate-400 text-[10.5px] font-bold uppercase tracking-[0.16em]"
             >
               Assets Tank
             </text>
             <text
               x="0"
-              y="24"
+              y="23"
               textAnchor="middle"
-              className="fill-sky-700 dark:fill-sky-300 text-[22px] font-extrabold tabular-nums"
+              className="fill-sky-700 dark:fill-sky-300 text-[21px] font-extrabold tabular-nums"
               data-testid="value-assets-tank"
             >
               {formatCurrency(state.assets)}
@@ -977,129 +1263,84 @@ export function LiquidLedgerCanvas({
         </g>
 
         {/* ============================================================ */}
-        {/* 6. LIABILITIES TANK (3D Glass Cylinder with Light Red Fluid) */}
+        {/* 7. LIABILITIES TANK (Tall Vessel, Exact Same $K/$M Scale)    */}
         {/* ============================================================ */}
         <g
           {...bindHover("liabilities-tank")}
           opacity={dimOpacity("liabilities-tank")}
-          filter={isHighlighted("liabilities-tank") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("liabilities-tank") ? "url(#hover-highlight)" : undefined}
           data-testid="tank-liabilities"
         >
-          {/* Back rim ellipse */}
-          <ellipse
-            cx={LIAB_CX}
-            cy={TANK_TOP_Y}
-            rx={TANK_RX}
-            ry={TANK_RY}
-            fill={state.liabilities === 0 ? "rgba(16, 185, 129, 0.1)" : "rgba(254, 205, 211, 0.16)"}
-            stroke={state.liabilities === 0 ? "rgba(16, 185, 129, 0.65)" : "rgba(251, 113, 133, 0.55)"}
-            strokeWidth="1.5"
+          {/* Outer architectural glass vessel */}
+          <rect
+            x={LIAB_LEFT}
+            y={TANK_TOP_Y}
+            width={TANK_W}
+            height={TANK_H}
+            rx={4}
+            fill="url(#arch-glass-bg)"
+            className={state.liabilities === 0 ? "stroke-emerald-500/70" : "stroke-slate-400 dark:stroke-slate-600"}
+            strokeWidth="1.6"
           />
 
-          {/* Tank interior glass background */}
-          <path
-            d={`M ${LIAB_LEFT} ${TANK_TOP_Y} L ${LIAB_LEFT} ${TANK_BOTTOM_Y} A ${TANK_RX} ${TANK_RY} 0 0 0 ${LIAB_RIGHT} ${TANK_BOTTOM_Y} L ${LIAB_RIGHT} ${TANK_TOP_Y} Z`}
-            fill="url(#glass-body-grad)"
-            stroke={state.liabilities === 0 ? "rgba(16, 185, 129, 0.55)" : "rgba(251, 113, 133, 0.5)"}
-            strokeWidth="1.5"
-          />
-
-          {/* Animated Light Reddish Fluid inside Liabilities Tank */}
+          {/* Animated Light Reddish Fluid */}
           {state.liabilities > 0 ? (
-            <g clipPath="url(#liab-tank-clip)">
+            <g clipPath="url(#liab-rect-clip)">
               <path
                 d={buildWavePath(
                   LIAB_LEFT,
                   LIAB_RIGHT,
-                  liabSurfaceY - 2,
-                  TANK_BOTTOM_Y + TANK_RY + 4,
-                  phase * 0.9 + 2.2,
+                  liabSurfaceY - 1.5,
+                  TANK_BOTTOM_Y + 4,
+                  phase * 0.9 + 2.1,
                   liabWaveAmp * 0.85,
                   2.1,
                 )}
-                fill="url(#liab-fluid-back)"
-              />
-              <ellipse
-                cx={LIAB_CX}
-                cy={liabSurfaceY + 1}
-                rx={TANK_RX - 3}
-                ry={14}
-                fill="#fecdd3"
-                fillOpacity="0.56"
+                fill="url(#liab-liquid-back)"
               />
               <path
                 d={buildWavePath(
                   LIAB_LEFT,
                   LIAB_RIGHT,
-                  liabSurfaceY + 2,
-                  TANK_BOTTOM_Y + TANK_RY + 4,
+                  liabSurfaceY + 1,
+                  TANK_BOTTOM_Y + 4,
                   phase + 0.8,
                   liabWaveAmp,
                   2,
                 )}
-                fill="url(#liab-fluid-front)"
+                fill="url(#liab-liquid-front)"
               />
               <path
                 d={buildWaveCrestPath(
                   LIAB_LEFT,
                   LIAB_RIGHT,
-                  liabSurfaceY + 2,
+                  liabSurfaceY + 1,
                   phase + 0.8,
                   liabWaveAmp,
                   2,
                 )}
                 fill="none"
-                stroke="#fff1f2"
-                strokeOpacity="0.72"
-                strokeWidth="2"
+                stroke="#ffe4e6"
+                strokeOpacity="0.78"
+                strokeWidth="1.6"
               />
-              {/* Neutralizing ripple when Debt Payment pours in */}
-              {metrics.effectiveDebtPayment > 0 && (
-                <ellipse
-                  cx={LIAB_CX}
-                  cy={liabSurfaceY + 2}
-                  rx={12 + Math.abs(Math.sin(phase * 1.9)) * 22}
-                  ry={3 + Math.abs(Math.sin(phase * 1.9)) * 5}
-                  fill="none"
-                  stroke="#ddd6fe"
-                  strokeOpacity="0.75"
-                  strokeWidth="1.6"
-                />
-              )}
-              {LIAB_BUBBLES.map((b, idx) => {
-                const fluidHeight = Math.max(TANK_BOTTOM_Y - liabSurfaceY, 1);
-                if (fluidHeight < 28) return null;
-                const progress = (phase * 0.075 * b.speed + b.phase) % 1;
-                const cy = TANK_BOTTOM_Y - progress * (fluidHeight - 14);
-                const cx = LIAB_CX + b.xOffset + Math.cos(phase + idx * 1.8) * 5;
-                return (
-                  <circle
-                    key={idx}
-                    cx={cx}
-                    cy={cy}
-                    r={b.size}
-                    fill="#fff1f2"
-                    fillOpacity={(1 - progress) * 0.48}
-                  />
-                );
-              })}
             </g>
           ) : (
-            /* Debt-Free Celebratory Badge inside empty crystal tank */
             <g transform={`translate(${LIAB_CX}, ${TANK_TOP_Y + TANK_H / 2})`}>
-              <circle
-                cx="0"
-                cy="0"
-                r={debtJustPaidOff ? 48 + Math.sin(phase * 3) * 4 : 44}
-                fill="rgba(16, 185, 129, 0.14)"
-                stroke="rgba(16, 185, 129, 0.55)"
-                strokeWidth="1.5"
+              <rect
+                x="-64"
+                y="-26"
+                width="128"
+                height="52"
+                rx="6"
+                className="fill-emerald-50/90 dark:fill-emerald-950/80 stroke-emerald-400/70"
+                strokeWidth="1.2"
               />
               <text
                 x="0"
-                y="-4"
+                y="-3"
                 textAnchor="middle"
-                className="fill-emerald-600 dark:fill-emerald-300 text-[13px] font-extrabold uppercase tracking-wider"
+                className="fill-emerald-700 dark:fill-emerald-300 text-[12px] font-extrabold uppercase tracking-widest"
               >
                 Debt Free
               </text>
@@ -1107,73 +1348,108 @@ export function LiquidLedgerCanvas({
                 x="0"
                 y="14"
                 textAnchor="middle"
-                className="fill-emerald-500 dark:fill-emerald-400 text-[11px] font-semibold"
+                className="fill-emerald-600 dark:fill-emerald-400 text-[10.5px] font-medium tabular-nums"
               >
                 $0 Balance
               </text>
             </g>
           )}
 
-          {/* Etched volume ticks */}
-          {[0.25, 0.5, 0.75].map((tick) => {
-            const y = TANK_BOTTOM_Y - tick * TANK_H;
+          {/* Graduated Shared Scale Markings ($K / $M) matching Assets Tank */}
+          {metrics.scaleTicks.map((tickValue, idx) => {
+            const ratio = idx / (metrics.scaleTicks.length - 1);
+            const y = TANK_BOTTOM_Y - ratio * TANK_H;
+            return (
+              <g key={idx} pointerEvents="none">
+                {idx > 0 && idx < metrics.scaleTicks.length - 1 && (
+                  <line
+                    x1={LIAB_LEFT + 2}
+                    y1={y}
+                    x2={LIAB_RIGHT - 2}
+                    y2={y}
+                    className="stroke-slate-400/25 dark:stroke-slate-500/25"
+                    strokeWidth="1"
+                    strokeDasharray="3 4"
+                  />
+                )}
+                <line
+                  x1={LIAB_LEFT}
+                  y1={y}
+                  x2={LIAB_LEFT + 11}
+                  y2={y}
+                  className="stroke-slate-500 dark:stroke-slate-400"
+                  strokeWidth="1.4"
+                />
+                <text
+                  x={LIAB_LEFT - 7}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium tabular-nums"
+                >
+                  {formatScaleTick(tickValue)}
+                </text>
+              </g>
+            );
+          })}
+          {[0.125, 0.375, 0.625, 0.875].map((r) => {
+            const y = TANK_BOTTOM_Y - r * TANK_H;
             return (
               <line
-                key={tick}
-                x1={LIAB_LEFT + 10}
+                key={r}
+                x1={LIAB_LEFT}
                 y1={y}
-                x2={LIAB_LEFT + 22}
+                x2={LIAB_LEFT + 6}
                 y2={y}
-                stroke="rgba(255,255,255,0.45)"
-                strokeWidth="1.5"
-                strokeLinecap="round"
+                className="stroke-slate-400/70 dark:stroke-slate-500/70"
+                strokeWidth="1"
               />
             );
           })}
 
-          {/* Front glass specular reflections */}
+          {/* Frosted glass sheen */}
           <rect
-            x={LIAB_LEFT + 10}
-            y={TANK_TOP_Y + 12}
-            width="24"
-            height={TANK_H - 18}
-            rx="10"
-            fill="url(#glass-specular-left)"
-            pointerEvents="none"
-          />
-          <rect
-            x={LIAB_RIGHT - 28}
-            y={TANK_TOP_Y + 12}
+            x={LIAB_LEFT + 8}
+            y={TANK_TOP_Y + 8}
             width="16"
-            height={TANK_H - 18}
-            rx="8"
-            fill="url(#glass-specular-right)"
+            height={TANK_H - 16}
+            rx="2"
+            fill="url(#arch-glass-sheen)"
             pointerEvents="none"
           />
 
-          {/* Front rim highlight */}
-          <path
-            d={`M ${LIAB_LEFT} ${TANK_TOP_Y} A ${TANK_RX} ${TANK_RY} 0 0 0 ${LIAB_RIGHT} ${TANK_TOP_Y}`}
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.78)"
-            strokeWidth="2.2"
+          {/* Top steel bezel & base pedestal */}
+          <rect
+            x={LIAB_LEFT - 4}
+            y={TANK_TOP_Y - 3}
+            width={TANK_W + 8}
+            height={5}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-600"
+          />
+          <rect
+            x={LIAB_LEFT - 6}
+            y={TANK_BOTTOM_Y}
+            width={TANK_W + 12}
+            height={7}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-700"
           />
 
-          {/* Liabilities Tank Label & Value */}
-          <g transform={`translate(${LIAB_CX}, ${TANK_BOTTOM_Y + 46})`}>
+          {/* Liabilities Readout Footer */}
+          <g transform={`translate(${LIAB_CX}, ${TANK_BOTTOM_Y + 30})`}>
             <text
               x="0"
               y="0"
               textAnchor="middle"
-              className="fill-slate-500 dark:fill-slate-400 text-[12px] font-bold uppercase tracking-[0.16em]"
+              className="fill-slate-500 dark:fill-slate-400 text-[10.5px] font-bold uppercase tracking-[0.16em]"
             >
               Liabilities Tank
             </text>
             <text
               x="0"
-              y="24"
+              y="23"
               textAnchor="middle"
-              className={`${state.liabilities === 0 ? "fill-emerald-600 dark:fill-emerald-400" : "fill-rose-600 dark:fill-rose-400"} text-[22px] font-extrabold tabular-nums`}
+              className={`${state.liabilities === 0 ? "fill-emerald-600 dark:fill-emerald-400" : "fill-rose-600 dark:fill-rose-400"} text-[21px] font-extrabold tabular-nums`}
               data-testid="value-liabilities-tank"
             >
               {formatCurrency(state.liabilities)}
@@ -1182,178 +1458,159 @@ export function LiquidLedgerCanvas({
         </g>
 
         {/* ============================================================ */}
-        {/* 7. INCOME INFLOW STREAMS (Pouring into top of Funnel)        */}
+        {/* 8. INCOME OVERHEAD RECTANGULAR PIPES + DRIPPING STREAMS      */}
         {/* ============================================================ */}
-        {incomePositions.map(({ stream, x }) => {
+        {incomePositions.map(({ stream, x }, idx) => {
           const id = `income-${stream.id}`;
           const width = metrics.pipeWidths.incomeStreams[stream.id] ?? 0;
-          const streamPath = `M ${x} 46 L ${x} ${funnelFluidTopY + 10}`;
-          const shortName = stream.name.length > 14 ? `${stream.name.slice(0, 13)}…` : stream.name;
+          const shortName = stream.name.length > 13 ? `${stream.name.slice(0, 12)}…` : stream.name;
+          const pipeW = Math.max(width + 6, 14);
 
           return (
             <g
               key={stream.id}
               {...bindHover(id)}
               opacity={dimOpacity(id)}
-              filter={isHighlighted(id) ? "url(#liquid-glow)" : undefined}
+              filter={isHighlighted(id) ? "url(#hover-highlight)" : undefined}
               data-testid={`stream-${stream.id}`}
             >
-              {/* Top emitter nozzle */}
+              {/* Overhead rectangular vertical duct */}
               <rect
-                x={x - 12}
-                y={30}
-                width="24"
-                height="18"
-                rx="6"
-                className="fill-slate-200/90 dark:fill-slate-700/90 stroke-slate-400/60"
-                strokeWidth="1.2"
+                x={x - pipeW / 2}
+                y={36}
+                width={pipeW}
+                height={48}
+                className="fill-slate-100 dark:fill-slate-900 stroke-slate-400/80 dark:stroke-slate-600"
+                strokeWidth="1.5"
               />
-              {/* Stream label above nozzle */}
+              {width > 0 && (
+                <rect
+                  x={x - width / 2}
+                  y={38}
+                  width={width}
+                  height={44}
+                  fill={stream.color}
+                  fillOpacity="0.82"
+                />
+              )}
+              <PipeFlange x={x} y={84} width={pipeW + 6} horizontal={true} />
+
+              {/* Label above nozzle */}
               <text
                 x={x}
-                y={20}
+                y={24}
                 textAnchor="middle"
                 className="fill-slate-600 dark:fill-slate-300 text-[10px] font-semibold"
               >
                 {shortName}
               </text>
-              {/* Flowing liquid stream */}
-              {width > 0 ? (
-                <>
-                  <path
-                    d={streamPath}
-                    fill="none"
-                    stroke={stream.color}
-                    strokeOpacity="0.82"
-                    strokeWidth={width}
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d={streamPath}
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeOpacity="0.65"
-                    strokeWidth={Math.max(width * 0.36, 2)}
-                    strokeLinecap="round"
-                    strokeDasharray="8 14"
-                    strokeDashoffset={dashFlowForward}
-                  />
-                  {/* Splash ring on funnel surface */}
-                  <ellipse
-                    cx={x}
-                    cy={funnelFluidTopY + 6}
-                    rx={6 + Math.abs(Math.sin(phase * 2 + x)) * 8}
-                    ry={2 + Math.abs(Math.sin(phase * 2 + x)) * 2.5}
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeOpacity="0.65"
-                    strokeWidth="1.2"
-                  />
-                </>
-              ) : (
-                <path
-                  d={streamPath}
-                  fill="none"
-                  stroke="#94a3b8"
-                  strokeOpacity="0.3"
-                  strokeWidth="2"
-                  strokeDasharray="4 6"
-                />
-              )}
+
+              {/* Animated pouring/dripping stream into Cash Flow Funnel */}
+              <LiquidDripStream
+                x={x}
+                startY={87}
+                endY={funnelFluidTopY + 2}
+                width={width}
+                color={stream.color}
+                highlightColor="#ffffff"
+                phase={phase + idx * 0.45}
+              />
             </g>
           );
         })}
 
         {/* ============================================================ */}
-        {/* 8. CASH FLOW FUNNEL (3D Glass Funnel above Assets Tank)      */}
+        {/* 9. CASH FLOW FUNNEL (Architectural Glass Hopper)             */}
         {/* ============================================================ */}
         <g
           {...bindHover("cashflow-funnel")}
           opacity={dimOpacity("cashflow-funnel")}
-          filter={isHighlighted("cashflow-funnel") ? "url(#liquid-glow)" : undefined}
+          filter={isHighlighted("cashflow-funnel") ? "url(#hover-highlight)" : undefined}
           data-testid="cashflow-funnel"
         >
-          {/* Funnel top back rim */}
-          <ellipse
-            cx={FUNNEL_CX}
-            cy={FUNNEL_TOP_Y}
-            rx={FUNNEL_TOP_RX}
-            ry={FUNNEL_TOP_RY}
-            fill="rgba(255, 255, 255, 0.24)"
-            stroke="rgba(148, 163, 184, 0.55)"
-            strokeWidth="1.5"
-          />
-
-          {/* Funnel glass cone shell */}
-          <path
-            d={`M ${FUNNEL_CX - FUNNEL_TOP_RX} ${FUNNEL_TOP_Y} Q ${FUNNEL_CX - 102} 225, ${FUNNEL_CX - 46} ${FUNNEL_NECK_Y} L ${FUNNEL_CX - 46} ${FUNNEL_COLLAR_BOTTOM_Y} L ${FUNNEL_CX + 46} ${FUNNEL_COLLAR_BOTTOM_Y} L ${FUNNEL_CX + 46} ${FUNNEL_NECK_Y} Q ${FUNNEL_CX + 102} 225, ${FUNNEL_CX + FUNNEL_TOP_RX} ${FUNNEL_TOP_Y} Z`}
-            fill="url(#glass-body-grad)"
-            stroke="rgba(148, 163, 184, 0.5)"
+          {/* Tapered glass hopper shell */}
+          <polygon
+            points={`${FUNNEL_CX - FUNNEL_HALF_W},${FUNNEL_TOP_Y} ${FUNNEL_CX + FUNNEL_HALF_W},${FUNNEL_TOP_Y} ${FUNNEL_CX + FUNNEL_NECK_HALF_W},${FUNNEL_NECK_Y} ${FUNNEL_CX - FUNNEL_NECK_HALF_W},${FUNNEL_NECK_Y}`}
+            fill="url(#arch-glass-bg)"
+            className="stroke-slate-400 dark:stroke-slate-600"
             strokeWidth="1.6"
           />
 
-          {/* Swirling liquid pool inside funnel */}
-          <g clipPath="url(#funnel-clip)">
+          {/* Liquid pool inside funnel */}
+          <g clipPath="url(#funnel-hopper-clip)">
             <path
               d={buildWavePath(
-                FUNNEL_CX - FUNNEL_TOP_RX,
-                FUNNEL_CX + FUNNEL_TOP_RX,
+                FUNNEL_CX - FUNNEL_HALF_W,
+                FUNNEL_CX + FUNNEL_HALF_W,
                 funnelFluidTopY,
-                FUNNEL_COLLAR_BOTTOM_Y + 4,
-                phase * 1.15,
+                FUNNEL_NECK_Y + 4,
+                phase * 1.1,
                 funnelWaveAmp,
-                2.4,
+                2.2,
               )}
-              fill="url(#funnel-fluid-grad)"
+              fill="url(#funnel-liquid)"
             />
             <path
               d={buildWaveCrestPath(
-                FUNNEL_CX - FUNNEL_TOP_RX,
-                FUNNEL_CX + FUNNEL_TOP_RX,
+                FUNNEL_CX - FUNNEL_HALF_W,
+                FUNNEL_CX + FUNNEL_HALF_W,
                 funnelFluidTopY,
-                phase * 1.15,
+                phase * 1.1,
                 funnelWaveAmp,
-                2.4,
+                2.2,
               )}
               fill="none"
               stroke="#ffffff"
               strokeOpacity="0.65"
-              strokeWidth="1.8"
+              strokeWidth="1.4"
             />
           </g>
 
-          {/* Funnel front rim specular highlight */}
-          <path
-            d={`M ${FUNNEL_CX - FUNNEL_TOP_RX} ${FUNNEL_TOP_Y} A ${FUNNEL_TOP_RX} ${FUNNEL_TOP_RY} 0 0 0 ${FUNNEL_CX + FUNNEL_TOP_RX} ${FUNNEL_TOP_Y}`}
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.85)"
-            strokeWidth="2.2"
+          {/* Top machined rim */}
+          <rect
+            x={FUNNEL_CX - FUNNEL_HALF_W - 6}
+            y={FUNNEL_TOP_Y - 3}
+            width={FUNNEL_HALF_W * 2 + 12}
+            height={5}
+            rx={1.5}
+            className="fill-slate-300 dark:fill-slate-600"
           />
 
-          {/* Funnel center readout pill */}
-          <g transform={`translate(${FUNNEL_CX}, 218)`}>
+          {/* Bottom rectangular distribution manifold block */}
+          <rect
+            x={FUNNEL_CX - FUNNEL_NECK_HALF_W - 4}
+            y={FUNNEL_NECK_Y}
+            width={FUNNEL_NECK_HALF_W * 2 + 8}
+            height={FUNNEL_MANIFOLD_BOTTOM_Y - FUNNEL_NECK_Y}
+            rx={2}
+            className="fill-slate-200 dark:fill-slate-800 stroke-slate-400 dark:stroke-slate-600"
+            strokeWidth="1.4"
+          />
+
+          {/* Funnel readout overlay */}
+          <g transform={`translate(${FUNNEL_CX}, 190)`}>
             <rect
               x="-66"
-              y="-22"
+              y="-18"
               width="132"
-              height="40"
-              rx="12"
-              className="fill-slate-950/55 stroke-white/30"
+              height="34"
+              rx="4"
+              className="fill-slate-900/75 stroke-white/25"
               strokeWidth="1"
             />
             <text
               x="0"
-              y="-6"
+              y="-4"
               textAnchor="middle"
-              className="fill-sky-100 text-[9.5px] font-semibold uppercase tracking-[0.14em]"
+              className="fill-slate-300 text-[8.5px] font-semibold uppercase tracking-[0.14em]"
             >
               Cash Flow Funnel
             </text>
             <text
               x="0"
-              y="11"
+              y="10"
               textAnchor="middle"
-              className="fill-white text-[13px] font-bold tabular-nums"
+              className="fill-white text-[12px] font-bold tabular-nums"
             >
               {formatCurrency(metrics.totalInflow)}/mo in
             </text>
@@ -1364,38 +1621,38 @@ export function LiquidLedgerCanvas({
       {/* Floating Glassmorphic Hover Tooltip */}
       {activeTooltip && (
         <div
-          className="pointer-events-none absolute z-30 w-64 rounded-2xl border border-white/50 dark:border-slate-600/60 bg-white/88 dark:bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-xl transition-opacity duration-150"
+          className="pointer-events-none absolute z-30 w-64 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/95 p-3.5 shadow-xl backdrop-blur-md transition-opacity duration-150"
           style={{
             left: `${clampedTooltipX}px`,
             top: `${clampedTooltipY}px`,
           }}
           data-testid="liquid-ledger-tooltip"
         >
-          <div className="flex items-center gap-2 mb-1.5">
+          <div className="flex items-center gap-2 mb-1">
             <span
-              className="h-2.5 w-2.5 rounded-full shrink-0"
+              className="h-2.5 w-2.5 rounded-sm shrink-0"
               style={{ backgroundColor: activeTooltip.accentColor }}
             />
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
               {activeTooltip.name}
             </span>
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+            <span className="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">
               {formatCurrency(activeTooltip.amount)}
               {activeTooltip.amountSuffix ?? ""}
             </span>
             <span
-              className="rounded-full px-2 py-0.5 text-xs font-bold tabular-nums"
+              className="rounded px-1.5 py-0.5 text-xs font-bold tabular-nums"
               style={{
-                backgroundColor: `${activeTooltip.accentColor}22`,
+                backgroundColor: `${activeTooltip.accentColor}1c`,
                 color: activeTooltip.accentColor,
               }}
             >
               {activeTooltip.percentage.toFixed(1)}%
             </span>
           </div>
-          <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             {activeTooltip.percentageLabel}
           </p>
           <p className="mt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 pt-1.5 text-xs leading-snug text-slate-600 dark:text-slate-300">

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   buildInitialStateFromUserData,
   computeFlowMetrics,
+  computeNiceScaleMax,
+  formatScaleTick,
   scalePipeWidth,
   scaleTankFill,
   stepSimulationMonth,
@@ -66,61 +68,68 @@ describe("Liquid Ledger simulation engine", () => {
     assert.equal(state.assetAnnualYieldPct, 6);
     assert.equal(state.liabilityAnnualAprPct, 5.5);
     assert.equal(state.monthlyExpenses, 4200);
+    assert.equal(state.cumulativeExpenses, 4200);
     assert.equal(state.monthlyDebtPayment, 450);
     assert.equal(state.incomeStreams.length, 2);
     assert.equal(state.incomeStreams[0].name, "Salary");
     assert.equal(state.incomeStreams[0].monthlyAmount, 6000);
   });
 
-  it("computes surplus flows and smart perceptual scaling for large and small values", () => {
+  it("computes shared linear tank scale with clean $K / $M markings", () => {
+    assert.equal(computeNiceScaleMax(420000), 500000);
+    assert.equal(computeNiceScaleMax(1200000), 1600000);
+    assert.equal(formatScaleTick(0), "$0");
+    assert.equal(formatScaleTick(250000), "$250K");
+    assert.equal(formatScaleTick(1000000), "$1M");
+    assert.equal(formatScaleTick(1500000), "$1.5M");
+  });
+
+  it("computes surplus flows and aligns both tanks on the exact same linear scale", () => {
     const state: LiquidLedgerState = {
-      assets: 240000,
-      liabilities: 12000,
+      assets: 250000,
+      liabilities: 125000,
       assetAnnualYieldPct: 6,
       liabilityAnnualAprPct: 5,
       incomeStreams: [
-        { id: "inc-1", name: "Salary", monthlyAmount: 8000, color: "#10b981" },
-        { id: "inc-2", name: "Side", monthlyAmount: 400, color: "#06b6d4" },
+        { id: "inc-1", name: "Salary", monthlyAmount: 8000, color: "#0f766e" },
+        { id: "inc-2", name: "Side", monthlyAmount: 400, color: "#0369a1" },
       ],
       monthlyExpenses: 4500,
       monthlyDebtPayment: 1000,
+      cumulativeExpenses: 4500,
     };
 
-    const metrics = computeFlowMetrics(state);
+    const metrics = computeFlowMetrics(state, 500000);
     assert.equal(metrics.isDeficit, false);
-    assert.equal(metrics.monthlyAssetEarnings, 1200); // 240,000 * 6% / 12
-    assert.equal(metrics.totalInflow, 9600);
-    assert.equal(metrics.netSavings, 4100);
-    assert.equal(metrics.deficitDrawdown, 0);
-
-    // Small non-zero income stream ($400 vs $9600) stays visibly scaled >= 5px
-    assert.ok(metrics.pipeWidths.incomeStreams["inc-2"] >= 5);
-    assert.ok(metrics.pipeWidths.incomeStreams["inc-1"] > metrics.pipeWidths.incomeStreams["inc-2"]);
-
-    // Small non-zero liabilities tank stays visibly filled above 6%
-    assert.ok(metrics.liabilitiesFillRatio > 0.06);
-    assert.ok(metrics.assetsFillRatio > metrics.liabilitiesFillRatio);
+    assert.equal(metrics.monthlyAssetEarnings, 1250);
+    assert.equal(metrics.totalInflow, 9650);
+    assert.equal(metrics.netSavings, 4150);
+    assert.equal(metrics.assetsFillRatio, 0.5);
+    assert.equal(metrics.liabilitiesFillRatio, 0.25);
+    assert.deepEqual(metrics.scaleTicks, [0, 125000, 250000, 375000, 500000]);
+    assert.ok(metrics.pipeWidths.incomeStreams["inc-2"] >= 4);
   });
 
-  it("detects deficit and siphons shortfall from assets during simulation", () => {
+  it("detects deficit, siphons shortfall from assets, and collects expenses in bucket", () => {
     const state: LiquidLedgerState = {
       assets: 50000,
       liabilities: 0,
       assetAnnualYieldPct: 0,
       liabilityAnnualAprPct: 0,
-      incomeStreams: [{ id: "inc-1", name: "Salary", monthlyAmount: 3000, color: "#10b981" }],
+      incomeStreams: [{ id: "inc-1", name: "Salary", monthlyAmount: 3000, color: "#0f766e" }],
       monthlyExpenses: 4500,
       monthlyDebtPayment: 0,
+      cumulativeExpenses: 4500,
     };
 
     const metrics = computeFlowMetrics(state);
     assert.equal(metrics.isDeficit, true);
     assert.equal(metrics.deficitDrawdown, 1500);
     assert.equal(metrics.netSavings, 0);
-    assert.ok(metrics.pipeWidths.deficitSiphon >= 5);
 
     const step = stepSimulationMonth(state, 1);
     assert.equal(step.nextState.assets, 48500);
+    assert.equal(step.nextState.cumulativeExpenses, 9000);
     assert.equal(step.debtPaidOffNow, false);
   });
 
@@ -130,15 +139,15 @@ describe("Liquid Ledger simulation engine", () => {
       liabilities: 500,
       assetAnnualYieldPct: 0,
       liabilityAnnualAprPct: 0,
-      incomeStreams: [{ id: "inc-1", name: "Salary", monthlyAmount: 5000, color: "#10b981" }],
+      incomeStreams: [{ id: "inc-1", name: "Salary", monthlyAmount: 5000, color: "#0f766e" }],
       monthlyExpenses: 3000,
       monthlyDebtPayment: 1000,
+      cumulativeExpenses: 3000,
     };
 
     const step = stepSimulationMonth(state, 1);
     assert.equal(step.nextState.liabilities, 0);
     assert.equal(step.debtPaidOffNow, true);
-    // Only $500 of the $1,000 debt payment was needed, so $1,500 flows into assets
     assert.equal(step.nextState.assets, 21500);
   });
 

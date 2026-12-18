@@ -13,8 +13,6 @@ import {
   Plus,
   Trash2,
   Sparkles,
-  TrendingUp,
-  TrendingDown,
   ChevronRight,
   ChevronLeft,
   AlertTriangle,
@@ -30,6 +28,7 @@ import { formatCurrency } from "@/lib/format";
 import {
   buildInitialStateFromUserData,
   computeFlowMetrics,
+  computeNiceScaleMax,
   INCOME_STREAM_COLORS,
   stepSimulationMonth,
   type CashFlowSummaryInput,
@@ -74,7 +73,7 @@ export default function LiquidLedgerPage() {
     if (!isLoading && !hasLocalEdits) {
       setSimState(liveBaseline);
       const peak = Math.max(liveBaseline.assets, liveBaseline.liabilities, 10000);
-      fixedCapacityRef.current = peak * 1.3;
+      fixedCapacityRef.current = computeNiceScaleMax(peak);
     }
   }, [isLoading, liveBaseline, hasLocalEdits]);
 
@@ -210,7 +209,7 @@ export default function LiquidLedgerPage() {
     setDebtJustPaidOff(false);
     setSimState(liveBaseline);
     const peak = Math.max(liveBaseline.assets, liveBaseline.liabilities, 10000);
-    fixedCapacityRef.current = peak * 1.3;
+    fixedCapacityRef.current = computeNiceScaleMax(peak);
     liquidAudio.playBubble();
   }, [liveBaseline]);
 
@@ -414,80 +413,21 @@ export default function LiquidLedgerPage() {
         </div>
       )}
 
-      {/* At-a-Glance Financial Health KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200/70 dark:border-slate-700/60 bg-white/75 dark:bg-slate-900/75 p-4 backdrop-blur-md shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Net Worth</p>
-          <p
-            className={`mt-1 text-2xl font-extrabold tabular-nums ${metrics.netWorth >= 0 ? "text-sky-700 dark:text-sky-300" : "text-rose-600 dark:text-rose-400"}`}
-            data-testid="kpi-net-worth"
-          >
-            {formatCurrency(metrics.netWorth)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Assets minus Liabilities
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/70 dark:border-slate-700/60 bg-white/75 dark:bg-slate-900/75 p-4 backdrop-blur-md shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Monthly Inflow</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400" data-testid="kpi-monthly-inflow">
-            +{formatCurrency(metrics.totalInflow)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Income + {formatCurrency(metrics.monthlyAssetEarnings)} asset yield
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/70 dark:border-slate-700/60 bg-white/75 dark:bg-slate-900/75 p-4 backdrop-blur-md shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Monthly Outflow</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-orange-600 dark:text-orange-400" data-testid="kpi-monthly-outflow">
-            -{formatCurrency(metrics.totalOutflowBeforeSavings)}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Expenses + {formatCurrency(metrics.effectiveDebtPayment)} debt paydown
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/70 dark:border-slate-700/60 bg-white/75 dark:bg-slate-900/75 p-4 backdrop-blur-md shadow-sm">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {metrics.isDeficit ? "Monthly Deficit" : "Net Savings Flow"}
-            </p>
-            {metrics.isDeficit ? (
-              <TrendingDown className="h-4 w-4 text-rose-500" />
-            ) : (
-              <TrendingUp className="h-4 w-4 text-emerald-500" />
-            )}
-          </div>
-          <p
-            className={`mt-1 text-2xl font-extrabold tabular-nums ${metrics.isDeficit ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}
-            data-testid="kpi-net-cashflow"
-          >
-            {metrics.isDeficit ? `-${formatCurrency(metrics.deficitDrawdown)}` : `+${formatCurrency(metrics.netSavings)}`}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {metrics.isDeficit
-              ? "Draining from Assets tank"
-              : `${metrics.savingsRatePct.toFixed(1)}% savings rate`}
-          </p>
-        </div>
-      </div>
-
       {/* Main Fluid Stage + Collapsible Controls Panel */}
-      <div className={`grid gap-5 items-start ${controlsOpen ? "lg:grid-cols-[1fr_340px]" : "grid-cols-1"}`}>
+      <div className={`grid gap-5 items-start ${controlsOpen ? "lg:grid-cols-[1fr_320px]" : "grid-cols-1"}`}>
         {/* 2.5D/3D Fluid Visualization */}
         <LiquidLedgerCanvas
           state={activeState}
           metrics={metrics}
           isSimulating={isPlaying}
           debtJustPaidOff={debtJustPaidOff}
+          elapsedMonths={elapsedMonths}
         />
 
         {/* Collapsible Local Simulation Controls Panel */}
         {controlsOpen && (
           <aside
-            className="rounded-3xl border border-slate-200/70 dark:border-slate-700/70 bg-white/85 dark:bg-slate-900/85 p-5 shadow-lg backdrop-blur-xl space-y-5"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-5"
             data-testid="panel-simulation-controls"
           >
             <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800 pb-3">
@@ -681,7 +621,14 @@ export default function LiquidLedgerPage() {
                   onChange={(e) => {
                     const val = Math.max(0, Number(e.target.value) || 0);
                     const sound = val > activeState.monthlyExpenses ? "drain" : "pour";
-                    updateLocalState((prev) => ({ ...prev, monthlyExpenses: val }), sound);
+                    updateLocalState(
+                      (prev) => ({
+                        ...prev,
+                        monthlyExpenses: val,
+                        cumulativeExpenses: elapsedMonths === 0 ? val : prev.cumulativeExpenses,
+                      }),
+                      sound,
+                    );
                   }}
                   data-testid="input-sim-expenses"
                 />

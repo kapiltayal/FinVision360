@@ -17,6 +17,7 @@ export type LiquidLedgerState = {
   incomeStreams: IncomeStream[];
   monthlyExpenses: number;
   monthlyDebtPayment: number;
+  cumulativeExpenses: number;
 };
 
 export type CashFlowCategoryInput = {
@@ -56,8 +57,11 @@ export type FlowMetrics = {
   netWorth: number;
   savingsRatePct: number;
   tankCapacity: number;
+  scaleTicks: number[];
   assetsFillRatio: number;
   liabilitiesFillRatio: number;
+  expensesBucketCapacity: number;
+  expensesBucketFillRatio: number;
   funnelFillRatio: number;
   pipeWidths: {
     assetFeedback: number;
@@ -77,13 +81,14 @@ export type FlowMetrics = {
   };
 };
 
+// Restrained, institutional fintech palette for income streams
 export const INCOME_STREAM_COLORS = [
-  "#10b981", // emerald
-  "#06b6d4", // cyan
-  "#14b8a6", // teal
-  "#3b82f6", // blue
-  "#6366f1", // indigo
-  "#0ea5e9", // sky
+  "#0f766e", // deep teal
+  "#0369a1", // steel blue
+  "#15803d", // forest emerald
+  "#1d4ed8", // royal slate blue
+  "#4338ca", // deep indigo
+  "#0e7490", // dark cyan
 ];
 
 function formatCategoryLabel(raw: string): string {
@@ -94,27 +99,72 @@ function formatCategoryLabel(raw: string): string {
 }
 
 /**
- * Maps a monthly dollar flow to a visually readable pipe thickness (px)
+ * Computes a clean, human-readable round ceiling for the shared Assets/Liabilities tank scale
+ * so that 4 equal intervals produce crisp $K or $M markings (e.g. $0, $250K, $500K, $750K, $1M).
+ */
+export function computeNiceScaleMax(peakValue: number): number {
+  const safePeak = Math.max(peakValue * 1.18, 10000);
+  const exponent = Math.floor(Math.log10(safePeak));
+  const magnitude = Math.pow(10, exponent);
+  const normalized = safePeak / magnitude;
+
+  // Pick a nice multiplier divisible cleanly into 4 quarters
+  let niceMult: number;
+  if (normalized <= 1.0) niceMult = 1.0;
+  else if (normalized <= 1.2) niceMult = 1.2;
+  else if (normalized <= 1.6) niceMult = 1.6;
+  else if (normalized <= 2.0) niceMult = 2.0;
+  else if (normalized <= 2.4) niceMult = 2.4;
+  else if (normalized <= 3.0) niceMult = 3.0;
+  else if (normalized <= 4.0) niceMult = 4.0;
+  else if (normalized <= 5.0) niceMult = 5.0;
+  else if (normalized <= 6.0) niceMult = 6.0;
+  else if (normalized <= 8.0) niceMult = 8.0;
+  else niceMult = 10.0;
+
+  return Math.round(niceMult * magnitude);
+}
+
+/**
+ * Formats a tank scale tick cleanly in thousands (K) or millions (M).
+ */
+export function formatScaleTick(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0";
+  if (value >= 1_000_000) {
+    const millions = value / 1_000_000;
+    const formatted = Number.isInteger(millions)
+      ? millions.toString()
+      : millions.toFixed(millions >= 10 ? 1 : 2).replace(/\.?0+$/, "");
+    return `$${formatted}M`;
+  }
+  if (value >= 1_000) {
+    const thousands = value / 1_000;
+    const formatted = Number.isInteger(thousands)
+      ? thousands.toString()
+      : thousands.toFixed(1).replace(/\.0$/, "");
+    return `$${formatted}K`;
+  }
+  return `$${Math.round(value)}`;
+}
+
+/**
+ * Maps a monthly dollar flow to a visually readable rectangular pipe inner fluid thickness (px)
  * using a square-root perceptual scale so both small and large flows stay visible.
  */
 export function scalePipeWidth(amount: number, referenceMax: number): number {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   const safeMax = Math.max(referenceMax, 1);
   const ratio = Math.min(amount / safeMax, 1);
-  // Square-root perceptual compression: small non-zero flows still get >= 5px
-  return 5 + Math.sqrt(ratio) * 16;
+  return 4 + Math.sqrt(ratio) * 12;
 }
 
 /**
- * Computes a perceptually readable tank fill ratio (0..0.94) so that
- * small non-zero balances remain visible while level changes animate smoothly.
+ * Exact linear tank fill ratio aligned to the shared graduated $K/$M scale.
  */
 export function scaleTankFill(amount: number, capacity: number): number {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   const safeCap = Math.max(capacity, 1);
-  const linear = Math.min(amount / safeCap, 1);
-  // Blend linear with a gentle floor so non-zero tanks never look completely empty
-  return Math.min(0.94, 0.06 + linear * 0.86);
+  return Math.min(1, Math.max(0, amount / safeCap));
 }
 
 export function buildInitialStateFromUserData({
@@ -138,7 +188,6 @@ export function buildInitialStateFromUserData({
   const assetRateSummary = summarizeAssetRates(assets);
   const liabilityRateSummary = summarizeLiabilityRates(liabilities);
 
-  // Use known weighted asset yield if available, otherwise 0% (never invent a fake return)
   const assetAnnualYieldPct =
     assetRateSummary.weightedRate != null
       ? Math.max(0, Number(assetRateSummary.weightedRate.toFixed(2)))
@@ -210,6 +259,7 @@ export function buildInitialStateFromUserData({
     incomeStreams,
     monthlyExpenses,
     monthlyDebtPayment,
+    cumulativeExpenses: monthlyExpenses,
   };
 }
 
@@ -242,16 +292,34 @@ export function computeFlowMetrics(
     totalInflow > 0 ? (netSavings / totalInflow) * 100 : 0;
 
   const peakBalance = Math.max(state.assets, state.liabilities, 10000);
-  const tankCapacity = Math.max(fixedCapacity ?? peakBalance * 1.25, peakBalance * 1.05, 10000);
+  const tankCapacity =
+    fixedCapacity && fixedCapacity >= peakBalance
+      ? fixedCapacity
+      : computeNiceScaleMax(peakBalance);
+
+  const scaleTicks = [
+    0,
+    tankCapacity * 0.25,
+    tankCapacity * 0.5,
+    tankCapacity * 0.75,
+    tankCapacity,
+  ];
 
   const assetsFillRatio = scaleTankFill(state.assets, tankCapacity);
   const liabilitiesFillRatio = scaleTankFill(state.liabilities, tankCapacity);
 
+  // Expenses bucket scales to 12 months of expenses (so 1 year simulation fills the bucket cleanly)
+  const expensesBucketCapacity = Math.max(monthlyExpenses * 12, state.cumulativeExpenses * 1.1, 1000);
+  const expensesBucketFillRatio =
+    state.cumulativeExpenses > 0
+      ? Math.min(0.95, Math.max(0.12, state.cumulativeExpenses / expensesBucketCapacity))
+      : 0;
+
   const totalFlowVolume = Math.max(totalInflow, totalOutflowBeforeSavings);
   const funnelFillRatio =
     totalFlowVolume > 0
-      ? Math.min(0.85, Math.max(0.28, 0.45 + (netCashFlow / Math.max(totalFlowVolume, 1)) * 0.25))
-      : 0.12;
+      ? Math.min(0.82, Math.max(0.28, 0.45 + (netCashFlow / Math.max(totalFlowVolume, 1)) * 0.22))
+      : 0.1;
 
   const referenceMaxFlow = Math.max(
     totalInflow,
@@ -288,8 +356,11 @@ export function computeFlowMetrics(
     netWorth,
     savingsRatePct,
     tankCapacity,
+    scaleTicks,
     assetsFillRatio,
     liabilitiesFillRatio,
+    expensesBucketCapacity,
+    expensesBucketFillRatio,
     funnelFillRatio,
     pipeWidths: {
       assetFeedback: scalePipeWidth(monthlyAssetEarnings, referenceMaxFlow),
@@ -340,7 +411,6 @@ export function stepSimulationMonth(
   );
   const totalInflow = totalEarnedIncome + monthlyAssetEarnings;
 
-  // Debt interest accrues monthly; debt payment reduces liabilities
   const monthlyDebtInterest =
     state.liabilities > 0 && state.liabilityAnnualAprPct > 0
       ? (state.liabilities * (state.liabilityAnnualAprPct / 100)) / 12
@@ -364,6 +434,7 @@ export function stepSimulationMonth(
   const netDeltaAssets = inflowThisStep - expensesThisStep - actualDebtPayment;
 
   const nextAssets = Math.max(0, state.assets + netDeltaAssets);
+  const nextCumulativeExpenses = state.cumulativeExpenses + expensesThisStep;
 
   const debtPaidOffNow = prevLiabilities > 0 && nextLiabilities === 0;
   const assetsDepletedNow = prevAssets > 0 && nextAssets === 0;
@@ -373,6 +444,7 @@ export function stepSimulationMonth(
       ...state,
       assets: nextAssets,
       liabilities: nextLiabilities,
+      cumulativeExpenses: nextCumulativeExpenses,
     },
     debtPaidOffNow,
     assetsDepletedNow,
