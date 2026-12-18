@@ -319,6 +319,13 @@ export default function BenchmarkingPage() {
         </div>
       </div>
 
+      <p
+        className="text-sm leading-relaxed text-muted-foreground"
+        data-testid="text-benchmarking-intro"
+      >
+        Compare how your spending is divided across categories with survey averages. Choose a time period and comparison group; differences are descriptive, not targets.
+      </p>
+
       {/* Benchmark Demographic Filter Bar */}
       <section
         aria-label="Benchmark filters"

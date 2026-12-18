@@ -26,6 +26,7 @@ function render(data?: BenchmarkSummary, error = false) {
 test("populated benchmark page renders unified chart, stacked view toggle, coverage below chart, and source", () => {
   const html = render(summary);
   assert.match(html, /Spending Benchmarks/);
+  assert.match(html, /Compare how your spending is divided across categories with survey averages/);
   assert.match(html, /Spend Share vs\. Survey/);
   assert.match(html, /By Category/);
   assert.match(html, /Stacked/);
