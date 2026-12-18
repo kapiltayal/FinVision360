@@ -419,6 +419,16 @@ export default function LiquidLedgerPage() {
                 <RotateCcw className="h-4 w-4" />
                 <span>Reset</span>
               </Button>
+              {isPlaying && (
+                <Badge
+                  variant="secondary"
+                  className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
+                  data-testid="badge-simulation-month"
+                  aria-live="polite"
+                >
+                  Month {Math.max(1, Math.ceil(elapsedMonths))}
+                </Badge>
+              )}
             </div>
           }
         />
