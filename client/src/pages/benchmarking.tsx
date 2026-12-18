@@ -4,12 +4,14 @@ import {
   AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
+  BarChart2,
   CalendarDays,
   CircleDollarSign,
   ExternalLink,
   Film,
   GraduationCap,
   Info,
+  Layers,
   MapPin,
   RefreshCw,
   RotateCcw,
@@ -52,14 +54,26 @@ import {
 } from "@/lib/spending-benchmarks";
 
 type CompareMode = "percent" | "dollars";
+type ChartView = "category" | "stacked";
 
-const CATEGORY_VISUALS: Record<string, { icon: typeof Tag; color: string; bg: string }> = {
-  groceries: { icon: ShoppingCart, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
-  dining: { icon: Utensils, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
-  entertainment: { icon: Film, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
-  "personal-care": { icon: Sparkles, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10" },
-  education: { icon: GraduationCap, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/10" },
+const CATEGORY_VISUALS: Record<string, { icon: typeof Tag; color: string; bg: string; hex: string }> = {
+  groceries: { icon: ShoppingCart, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", hex: "#10b981" },
+  dining: { icon: Utensils, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", hex: "#f59e0b" },
+  entertainment: { icon: Film, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10", hex: "#8b5cf6" },
+  "personal-care": { icon: Sparkles, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10", hex: "#f43f5e" },
+  education: { icon: GraduationCap, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/10", hex: "#0ea5e9" },
 };
+
+const FALLBACK_COLORS = ["#1C91D4", "#14b8a6", "#6366f1", "#ec4899", "#eab308", "#64748b"];
+
+function getCategoryVisual(key: string, index: number) {
+  return CATEGORY_VISUALS[key] ?? {
+    icon: Tag,
+    color: "text-primary",
+    bg: "bg-primary/10",
+    hex: FALLBACK_COLORS[index % FALLBACK_COLORS.length],
+  };
+}
 
 function formatShortMonth(value: string): string {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString("en-US", {
@@ -80,6 +94,23 @@ function periodBadgeText(summary: BenchmarkSummary): string {
 
 function formatPct(value: number): string {
   return `${value.toFixed(1)}%`;
+}
+
+function computeAxisTicks(maxValue: number, mode: CompareMode): { max: number; ticks: number[] } {
+  if (maxValue <= 0) {
+    return { max: mode === "percent" ? 10 : 500, ticks: [0, mode === "percent" ? 5 : 250, mode === "percent" ? 10 : 500] };
+  }
+  const rawStep = maxValue / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const normalized = rawStep / magnitude;
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  const step = niceNormalized * magnitude;
+  const niceMax = Math.ceil(maxValue / step) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= niceMax + step * 0.001; v += step) {
+    ticks.push(Math.round(v * 100) / 100);
+  }
+  return { max: niceMax, ticks };
 }
 
 function DeltaPill({ row, mode }: { row: BenchmarkRow; mode: CompareMode }) {
@@ -112,47 +143,40 @@ function DeltaPill({ row, mode }: { row: BenchmarkRow; mode: CompareMode }) {
   );
 }
 
-function BenchmarkTooltip({ active, payload, mode }: { active?: boolean; payload?: any[]; mode: CompareMode }) {
+function StackedTooltip({
+  active,
+  payload,
+  label,
+  mode,
+}: {
+  active?: boolean;
+  payload?: any[];
+  label?: string;
+  mode: CompareMode;
+}) {
   if (!active || !payload?.length) return null;
-  const row: BenchmarkRow | undefined = payload[0]?.payload;
-  if (!row) return null;
-  const pp = row.percentDelta;
-  const ppSign = pp > 0 ? "+" : pp < 0 ? "-" : "";
+  const total = payload.reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
 
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
-      <p className="mb-1.5 font-semibold text-foreground">{row.label}</p>
+      <div className="mb-1.5 flex items-center justify-between gap-6 border-b pb-1">
+        <span className="font-semibold text-foreground">{label}</span>
+        <span className="font-semibold text-foreground tabular-nums">
+          {mode === "percent" ? formatPct(total) : `${formatCurrency(total)}/mo`}
+        </span>
+      </div>
       <div className="space-y-1 tabular-nums">
-        <div className="flex items-center justify-between gap-5">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="h-2 w-2 rounded-full bg-[#1C91D4]" />
-            Your spend
-          </span>
-          <span className="font-semibold text-foreground">
-            {mode === "percent" ? formatPct(row.userPercent) : `${formatCurrency(row.userMonthly)}/mo`}
-            <span className="ml-1.5 font-normal text-muted-foreground">
-              ({mode === "percent" ? `${formatCurrency(row.userMonthly)}/mo` : formatPct(row.userPercent)})
+        {payload.map((entry) => (
+          <div key={entry.dataKey} className="flex items-center justify-between gap-6">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
+              {entry.name}
             </span>
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-5">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="h-2 w-2 rounded-full bg-slate-400" />
-            Survey avg
-          </span>
-          <span className="font-medium text-muted-foreground">
-            {mode === "percent" ? formatPct(row.benchmarkPercent) : `${formatCurrency(row.benchmarkMonthly)}/mo`}
-            <span className="ml-1.5 font-normal">
-              ({mode === "percent" ? `${formatCurrency(row.benchmarkMonthly)}/mo` : formatPct(row.benchmarkPercent)})
+            <span className="font-medium text-foreground">
+              {mode === "percent" ? formatPct(Number(entry.value) || 0) : `${formatCurrency(Number(entry.value) || 0)}/mo`}
             </span>
-          </span>
-        </div>
-        <div className="mt-1.5 flex items-center justify-between border-t pt-1.5 text-[11px] text-muted-foreground">
-          <span>Difference</span>
-          <span className="font-semibold text-foreground">
-            {ppSign}{Math.abs(pp).toFixed(1)} pp
-          </span>
-        </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -160,12 +184,9 @@ function BenchmarkTooltip({ active, payload, mode }: { active?: boolean; payload
 
 function LoadingState() {
   return (
-    <div className="space-y-5" aria-label="Loading spending benchmarks" role="status">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {[1, 2, 3].map((item) => <Skeleton key={item} className="h-24 rounded-2xl" />)}
-      </div>
-      <Skeleton className="h-72 rounded-2xl" />
-      <Skeleton className="h-64 rounded-2xl" />
+    <div className="space-y-4" aria-label="Loading spending benchmarks" role="status">
+      <Skeleton className="h-80 rounded-2xl" />
+      <Skeleton className="h-24 rounded-2xl" />
     </div>
   );
 }
@@ -174,6 +195,7 @@ export default function BenchmarkingPage() {
   const [timePeriod, setTimePeriod] = useState<BenchmarkTimePeriod>("12");
   const [filters, setFilters] = useState<BenchmarkFilters>(DEFAULT_BENCHMARK_FILTERS);
   const [compareMode, setCompareMode] = useState<CompareMode>("percent");
+  const [chartView, setChartView] = useState<ChartView>("category");
 
   const endpoint = timePeriod === "12"
     ? "/api/transactions/monthly-averages"
@@ -193,20 +215,34 @@ export default function BenchmarkingPage() {
   );
   const inactiveRows = useMemo(() => benchmark?.rows.filter((row) => !row.hasActivity) ?? [], [benchmark]);
 
-  const topVarianceRow = useMemo(() => {
-    if (!activeRows.length) return null;
-    return activeRows.reduce((best, row) => (Math.abs(row.percentDelta) > Math.abs(best.percentDelta) ? row : best), activeRows[0]);
-  }, [activeRows]);
-
-  const maxBarValue = useMemo(() => {
-    if (!activeRows.length) return 10;
+  const { max: axisMax, ticks: axisTicks } = useMemo(() => {
+    if (!activeRows.length) return computeAxisTicks(0, compareMode);
     const values = activeRows.flatMap((row) =>
       compareMode === "percent"
         ? [row.userPercent, row.benchmarkPercent]
         : [row.userMonthly, row.benchmarkMonthly],
     );
-    return Math.max(...values, 1);
+    return computeAxisTicks(Math.max(...values, 0), compareMode);
   }, [activeRows, compareMode]);
+
+  const stackedData = useMemo(() => {
+    const youEntry: Record<string, string | number> = { group: "You" };
+    const surveyEntry: Record<string, string | number> = { group: "Survey" };
+    for (const row of activeRows) {
+      youEntry[row.key] = compareMode === "percent" ? Number(row.userPercent.toFixed(2)) : Number(row.userMonthly.toFixed(2));
+      surveyEntry[row.key] = compareMode === "percent" ? Number(row.benchmarkPercent.toFixed(2)) : Number(row.benchmarkMonthly.toFixed(2));
+    }
+    return [youEntry, surveyEntry];
+  }, [activeRows, compareMode]);
+
+  const activeYouTotal = useMemo(
+    () => activeRows.reduce((sum, row) => sum + (compareMode === "percent" ? row.userPercent : row.userMonthly), 0),
+    [activeRows, compareMode],
+  );
+  const activeSurveyTotal = useMemo(
+    () => activeRows.reduce((sum, row) => sum + (compareMode === "percent" ? row.benchmarkPercent : row.benchmarkMonthly), 0),
+    [activeRows, compareMode],
+  );
 
   const filtersActive = hasActiveDemographicFilters(filters);
 
@@ -417,80 +453,16 @@ export default function BenchmarkingPage() {
         </Card>
       ) : (
         <>
-          {/* Compact Visual KPI Strip */}
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-3" aria-label="Benchmark summary">
-            <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
-              <CardContent className="p-4">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Avg Monthly Spend</span>
-                  <span className="text-[11px] text-muted-foreground">{summary.period.months} mo</span>
-                </div>
-                <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">
-                  {formatCurrency(benchmark.totalMonthly)}
-                </p>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-[#1C91D4] transition-all"
-                      style={{ width: `${Math.min(100, Math.max(0, benchmark.coveragePercent))}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                    {benchmark.coveragePercent.toFixed(0)}% matched
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
-              <CardContent className="p-4">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Matched Categories</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {activeRows.length} of {benchmark.rows.length} active
-                  </span>
-                </div>
-                <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">
-                  {formatPct(benchmark.coveragePercent)}
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                  {formatCurrency(benchmark.matchedMonthly)}/mo matched · {formatCurrency(benchmark.unmatchedMonthly)}/mo other
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
-              <CardContent className="p-4">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Biggest Variance</span>
-                  <span className="text-[11px] text-muted-foreground">vs. BLS {BENCHMARK_SOURCE.year}</span>
-                </div>
-                {topVarianceRow ? (
-                  <>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="truncate text-xl font-bold tracking-tight">{topVarianceRow.label}</p>
-                      <DeltaPill row={topVarianceRow} mode="percent" />
-                    </div>
-                    <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                      You {formatPct(topVarianceRow.userPercent)} · Survey {formatPct(topVarianceRow.benchmarkPercent)}
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-2 text-sm text-muted-foreground">No matched categories yet</p>
-                )}
-              </CardContent>
-            </Card>
-          </section>
-
-          {/* Hero Visual Chart */}
-          {activeRows.length > 0 && (
-            <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
-              <CardContent className="p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <h2 className="text-sm font-semibold tracking-tight">
-                      {compareMode === "percent" ? "Spend Share vs. Survey (%)" : "Monthly Spend vs. Survey ($)"}
-                    </h2>
+          {/* Single Unified Visual Comparison Card */}
+          <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
+            <CardContent className="p-5">
+              {/* Card Header: Title, Legend, View Toggle & Metric Toggle */}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <h2 className="text-sm font-semibold tracking-tight">
+                    {compareMode === "percent" ? "Spend Share vs. Survey (%)" : "Monthly Spend vs. Survey ($)"}
+                  </h2>
+                  {chartView === "category" && (
                     <div className="flex items-center gap-3 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2.5 w-2.5 rounded-sm bg-[#1C91D4]" />
@@ -501,8 +473,46 @@ export default function BenchmarkingPage() {
                         Survey
                       </span>
                     </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Chart View Toggle: By Category vs Stacked */}
+                  <div
+                    className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs"
+                    role="group"
+                    aria-label="Chart layout"
+                    data-testid="toggle-chart-view"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setChartView("category")}
+                      data-testid="button-view-category"
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        chartView === "category"
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <BarChart2 className="h-3.5 w-3.5" />
+                      By Category
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartView("stacked")}
+                      data-testid="button-view-stacked"
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        chartView === "stacked"
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      Stacked
+                    </button>
                   </div>
 
+                  {/* Metric Toggle: % Share vs $/mo */}
                   <div
                     className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs"
                     role="group"
@@ -534,126 +544,236 @@ export default function BenchmarkingPage() {
                     </button>
                   </div>
                 </div>
+              </div>
 
-                <div className="h-64 w-full" data-testid="chart-benchmark-comparison">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={activeRows}
-                      layout="vertical"
-                      margin={{ top: 4, right: 20, left: 8, bottom: 4 }}
-                      barGap={4}
-                      barCategoryGap="24%"
-                    >
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border/60" />
-                      <XAxis
-                        type="number"
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fontSize: 11, fill: "currentColor" }}
-                        className="text-muted-foreground"
-                        tickFormatter={(val) =>
-                          compareMode === "percent" ? `${Number(val).toFixed(0)}%` : formatCurrency(Number(val))
-                        }
-                      />
-                      <YAxis
-                        type="category"
-                        dataKey="label"
-                        width={110}
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fontSize: 12, fill: "currentColor" }}
-                        className="text-foreground"
-                      />
-                      <RechartsTooltip
-                        cursor={{ fill: "rgba(148, 163, 184, 0.1)" }}
-                        content={<BenchmarkTooltip mode={compareMode} />}
-                      />
-                      <Bar
-                        dataKey={compareMode === "percent" ? "userPercent" : "userMonthly"}
-                        name="You"
-                        fill="#1C91D4"
-                        radius={[0, 6, 6, 0]}
-                        maxBarSize={18}
-                      />
-                      <Bar
-                        dataKey={compareMode === "percent" ? "benchmarkPercent" : "benchmarkMonthly"}
-                        name="Survey"
-                        fill="#cbd5e1"
-                        radius={[0, 6, 6, 0]}
-                        maxBarSize={18}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+              {activeRows.length === 0 ? (
+                <div className="py-10 text-center text-sm text-muted-foreground">
+                  No spending recorded in comparable survey categories for this period.
                 </div>
-              </CardContent>
-            </Card>
-          )}
+              ) : chartView === "category" ? (
+                /* Unified By-Category Visual Chart (Icons + Scaled Bars + Numbers + Delta Pills) */
+                <div className="space-y-1" data-testid="chart-benchmark-comparison">
+                  {activeRows.map((row, index) => {
+                    const visual = getCategoryVisual(row.key, index);
+                    const Icon = visual.icon;
+                    const userVal = compareMode === "percent" ? row.userPercent : row.userMonthly;
+                    const surveyVal = compareMode === "percent" ? row.benchmarkPercent : row.benchmarkMonthly;
+                    const userWidth = axisMax > 0 ? (userVal / axisMax) * 100 : 0;
+                    const surveyWidth = axisMax > 0 ? (surveyVal / axisMax) * 100 : 0;
 
-          {/* Visual Category Breakdown */}
-          <Card className="rounded-2xl border-slate-200/70 shadow-sm dark:border-slate-800">
-            <CardContent className="divide-y p-0">
-              {activeRows.map((row) => {
-                const visual = CATEGORY_VISUALS[row.key] ?? { icon: Tag, color: "text-primary", bg: "bg-primary/10" };
-                const Icon = visual.icon;
-                const userWidth = ((compareMode === "percent" ? row.userPercent : row.userMonthly) / maxBarValue) * 100;
-                const surveyWidth = ((compareMode === "percent" ? row.benchmarkPercent : row.benchmarkMonthly) / maxBarValue) * 100;
+                    return (
+                      <div
+                        key={row.key}
+                        data-testid={`benchmark-row-${row.key}`}
+                        className="grid grid-cols-1 items-center gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-muted/25 sm:grid-cols-[185px_1fr_185px]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${visual.bg}`}>
+                            <Icon className={`h-4 w-4 ${visual.color}`} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">{row.label}</p>
+                            <p className="text-xs text-muted-foreground tabular-nums">
+                              {compareMode === "percent"
+                                ? `${formatCurrency(row.userMonthly)}/mo`
+                                : formatPct(row.userPercent)}
+                            </p>
+                          </div>
+                        </div>
 
-                return (
-                  <div
-                    key={row.key}
-                    data-testid={`benchmark-row-${row.key}`}
-                    className="grid grid-cols-1 items-center gap-3 px-5 py-4 transition-colors hover:bg-muted/20 sm:grid-cols-[190px_1fr_185px]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${visual.bg}`}>
-                        <Icon className={`h-4 w-4 ${visual.color}`} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">{row.label}</p>
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                          {formatCurrency(row.userMonthly)}/mo
-                        </p>
-                      </div>
-                    </div>
+                        {/* Scaled Dual Comparison Bars with Subtle Vertical Gridlines */}
+                        <div className="relative py-1">
+                          <div className="pointer-events-none absolute inset-0 flex justify-between" aria-hidden="true">
+                            {axisTicks.map((tick) => (
+                              <span key={tick} className="h-full border-l border-dashed border-border/50" />
+                            ))}
+                          </div>
+                          <div className="relative space-y-2">
+                            <div className="h-3 w-full overflow-hidden rounded-full bg-muted/45">
+                              <div
+                                className="h-full rounded-full bg-[#1C91D4] transition-all duration-300"
+                                style={{ width: `${Math.max(1.5, Math.min(100, userWidth))}%` }}
+                                title={`You: ${formatPct(row.userPercent)} (${formatCurrency(row.userMonthly)}/mo)`}
+                              />
+                            </div>
+                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/30">
+                              <div
+                                className="h-full rounded-full bg-slate-300 transition-all duration-300 dark:bg-slate-600"
+                                style={{ width: `${Math.max(1.5, Math.min(100, surveyWidth))}%` }}
+                                title={`Survey: ${formatPct(row.benchmarkPercent)} (${formatCurrency(row.benchmarkMonthly)}/mo)`}
+                              />
+                            </div>
+                          </div>
+                        </div>
 
-                    {/* Dual Comparative Progress Bars */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted/60">
-                          <div
-                            className="h-full rounded-full bg-[#1C91D4] transition-all duration-300"
-                            style={{ width: `${Math.max(2, Math.min(100, userWidth))}%` }}
-                          />
+                        {/* Right-aligned Numbers + Delta Pill */}
+                        <div className="flex items-center justify-between gap-2 sm:justify-end">
+                          <div className="text-left tabular-nums sm:text-right">
+                            <p className="text-sm font-bold text-foreground">
+                              {compareMode === "percent" ? formatPct(row.userPercent) : formatCurrency(row.userMonthly)}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              vs {compareMode === "percent" ? formatPct(row.benchmarkPercent) : formatCurrency(row.benchmarkMonthly)}
+                            </p>
+                          </div>
+                          <DeltaPill row={row} mode={compareMode} />
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted/40">
-                          <div
-                            className="h-full rounded-full bg-slate-300 transition-all duration-300 dark:bg-slate-600"
-                            style={{ width: `${Math.max(2, Math.min(100, surveyWidth))}%` }}
-                          />
-                        </div>
-                      </div>
+                    );
+                  })}
+
+                  {/* Scale Axis Row */}
+                  <div className="hidden grid-cols-[185px_1fr_185px] items-center gap-3 px-2 pt-2 text-[11px] text-muted-foreground sm:grid">
+                    <span />
+                    <div className="flex justify-between tabular-nums">
+                      {axisTicks.map((tick) => (
+                        <span key={tick}>
+                          {compareMode === "percent" ? `${tick}%` : formatCurrency(tick)}
+                        </span>
+                      ))}
+                    </div>
+                    <span />
+                  </div>
+                </div>
+              ) : (
+                /* Stacked Bar View: One Stacked Bar for You vs. One for Survey */
+                <div className="space-y-5" data-testid="chart-benchmark-stacked">
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={stackedData}
+                        layout="vertical"
+                        margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
+                        barCategoryGap="28%"
+                      >
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border/60" />
+                        <XAxis
+                          type="number"
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fontSize: 11, fill: "currentColor" }}
+                          className="text-muted-foreground"
+                          tickFormatter={(val) =>
+                            compareMode === "percent" ? `${Number(val).toFixed(0)}%` : formatCurrency(Number(val))
+                          }
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="group"
+                          width={72}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fontSize: 13, fontWeight: 600, fill: "currentColor" }}
+                          className="text-foreground"
+                        />
+                        <RechartsTooltip
+                          cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
+                          content={<StackedTooltip mode={compareMode} />}
+                        />
+                        {activeRows.map((row, index) => {
+                          const visual = getCategoryVisual(row.key, index);
+                          const isLast = index === activeRows.length - 1;
+                          return (
+                            <Bar
+                              key={row.key}
+                              dataKey={row.key}
+                              name={row.label}
+                              stackId="spend"
+                              fill={visual.hex}
+                              radius={isLast ? [0, 6, 6, 0] : [0, 0, 0, 0]}
+                              maxBarSize={38}
+                            />
+                          );
+                        })}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* Stacked Totals + Category Breakdown Legend */}
+                  <div className="space-y-3 border-t pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span>Matched total across {activeRows.length} active {activeRows.length === 1 ? "category" : "categories"}</span>
+                      <span className="font-semibold text-foreground tabular-nums">
+                        You {compareMode === "percent" ? formatPct(activeYouTotal) : `${formatCurrency(activeYouTotal)}/mo`}
+                        <span className="mx-1.5 font-normal text-muted-foreground">vs</span>
+                        Survey {compareMode === "percent" ? formatPct(activeSurveyTotal) : `${formatCurrency(activeSurveyTotal)}/mo`}
+                      </span>
                     </div>
 
-                    {/* Right-aligned numbers + delta pill */}
-                    <div className="flex items-center justify-between gap-2 sm:justify-end">
-                      <div className="text-left tabular-nums sm:text-right">
-                        <p className="text-sm font-bold text-foreground">
-                          {compareMode === "percent" ? formatPct(row.userPercent) : formatCurrency(row.userMonthly)}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          vs {compareMode === "percent" ? formatPct(row.benchmarkPercent) : formatCurrency(row.benchmarkMonthly)}
-                        </p>
-                      </div>
-                      <DeltaPill row={row} mode={compareMode} />
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {activeRows.map((row, index) => {
+                        const visual = getCategoryVisual(row.key, index);
+                        const Icon = visual.icon;
+                        return (
+                          <div
+                            key={row.key}
+                            className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 px-3 py-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: visual.hex }} />
+                              <Icon className={`h-3.5 w-3.5 shrink-0 ${visual.color}`} />
+                              <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                              <span className="font-semibold text-foreground">
+                                {compareMode === "percent" ? formatPct(row.userPercent) : formatCurrency(row.userMonthly)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                / {compareMode === "percent" ? formatPct(row.benchmarkPercent) : formatCurrency(row.benchmarkMonthly)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Compact Coverage & Missing Data Summary Below Chart */}
+          <Card
+            className="rounded-2xl border-slate-200/70 bg-muted/20 shadow-none dark:border-slate-800"
+            aria-label="Benchmark data coverage"
+            data-testid="section-benchmark-coverage"
+          >
+            <CardContent className="space-y-3 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+                  <div>
+                    <span className="text-muted-foreground">Avg monthly spend: </span>
+                    <span className="font-semibold text-foreground tabular-nums">{formatCurrency(benchmark.totalMonthly)}/mo</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Matched ({activeRows.length}/{benchmark.rows.length} categories): </span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatCurrency(benchmark.matchedMonthly)}/mo ({formatPct(benchmark.coveragePercent)})
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Outside survey scope: </span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatCurrency(benchmark.unmatchedMonthly)}/mo
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 sm:w-44">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-[#1C91D4] transition-all"
+                      style={{ width: `${Math.min(100, Math.max(0, benchmark.coveragePercent))}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                    {benchmark.coveragePercent.toFixed(0)}%
+                  </span>
+                </div>
+              </div>
 
               {inactiveRows.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 bg-muted/20 px-5 py-3 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2 border-t pt-2.5 text-xs text-muted-foreground">
                   <span className="font-medium">No recorded charges:</span>
                   {inactiveRows.map((row) => (
                     <span
@@ -671,8 +791,7 @@ export default function BenchmarkingPage() {
           {/* Compact 1-Line Source Attribution */}
           <footer className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
             <span>
-              Source: {BENCHMARK_SOURCE.name} ({BENCHMARK_SOURCE.year}) · Descriptive U.S. averages, not targets · Unmatched:{" "}
-              {formatCurrency(benchmark.unmatchedMonthly)}/mo
+              Source: {BENCHMARK_SOURCE.name} ({BENCHMARK_SOURCE.year}) · Descriptive U.S. averages, not targets
             </span>
             <a
               href={BENCHMARK_SOURCE.url}

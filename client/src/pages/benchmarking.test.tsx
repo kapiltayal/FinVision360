@@ -23,10 +23,12 @@ function render(data?: BenchmarkSummary, error = false) {
   return renderToStaticMarkup(<QueryClientProvider client={client}><BenchmarkingPage /></QueryClientProvider>);
 }
 
-test("populated benchmark page renders visual percentage comparison, filters, period, and source", () => {
+test("populated benchmark page renders unified chart, stacked view toggle, coverage below chart, and source", () => {
   const html = render(summary);
   assert.match(html, /Spending Benchmarks/);
   assert.match(html, /Spend Share vs\. Survey/);
+  assert.match(html, /By Category/);
+  assert.match(html, /Stacked/);
   assert.match(html, /30\.0%/);
   assert.match(html, /7\.9%/);
   assert.match(html, /\+22\.1 pp/);
@@ -34,14 +36,18 @@ test("populated benchmark page renders visual percentage comparison, filters, pe
   assert.match(html, /Oct 2025/);
   assert.match(html, /Sep 2026/);
   assert.match(html, /No recorded charges:/);
+  assert.match(html, /Outside survey scope:/);
   assert.match(html, /Household composition/);
   assert.match(html, /Salary range/);
   assert.match(html, /Region/);
-  assert.match(html, /3M/);
-  assert.match(html, /12M/);
   assert.match(html, /cesan_12192025\.htm/);
   assert.match(html, /2024/);
   assert.match(html, /not targets/);
+
+  // Coverage section renders after the main comparison chart
+  const chartIdx = html.indexOf("chart-benchmark-comparison");
+  const coverageIdx = html.indexOf("section-benchmark-coverage");
+  assert.ok(chartIdx > 0 && coverageIdx > chartIdx, "Coverage summary should appear below the chart");
 });
 
 test("empty history provides working transaction navigation, not fabricated comparisons", () => {
