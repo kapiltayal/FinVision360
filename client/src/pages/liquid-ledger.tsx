@@ -14,7 +14,9 @@ import {
   Sparkles,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   AlertTriangle,
+  Info,
 } from "lucide-react";
 import type { Asset, Liability } from "@shared/schema";
 import { Button } from "@/components/ui/button";
@@ -104,6 +106,7 @@ export default function LiquidLedgerPage() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [targetMonths, setTargetMonths] = useState<number | null>(null);
   const [controlsOpen, setControlsOpen] = useState(true);
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [debtJustPaidOff, setDebtJustPaidOff] = useState(false);
@@ -419,52 +422,147 @@ export default function LiquidLedgerPage() {
 
       {/* Main Fluid Stage + Collapsible Controls Panel */}
       <div className={`grid gap-5 items-start ${controlsOpen ? "lg:grid-cols-[1fr_320px]" : "grid-cols-1"}`}>
-        {/* 2.5D/3D Fluid Visualization */}
-        <LiquidLedgerCanvas
-          state={activeState}
-          metrics={metrics}
-          isSimulating={isPlaying}
-          debtJustPaidOff={debtJustPaidOff}
-          elapsedMonths={elapsedMonths}
-          simulationControls={
-            <div className="flex flex-wrap items-center gap-2" data-testid="simulation-card-controls">
-              <Button
-                size="sm"
-                variant={isPlaying ? "default" : "outline"}
-                onClick={handleToggleSimulation}
-                disabled={!isPlaying && elapsedMonths >= 120}
-                className="gap-1.5 text-white border-0"
-                style={isPlaying ? undefined : { background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
-                data-testid="button-simulate"
-              >
-                {isPlaying ? <Pause className="h-4 w-4" /> : <FastForward className="h-4 w-4" />}
-                <span>
-                  {isPlaying ? "Pause" : elapsedMonths >= 120 ? "Simulation Complete" : "Simulate"}
-                </span>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleReset}
-                className="gap-1.5"
-                data-testid="button-reset-simulation"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>Reset</span>
-              </Button>
-              {elapsedMonths > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
-                  data-testid="badge-simulation-month"
-                  aria-live="polite"
+        <div className="space-y-4 min-w-0">
+          {/* 2.5D/3D Fluid Visualization */}
+          <LiquidLedgerCanvas
+            state={activeState}
+            metrics={metrics}
+            isSimulating={isPlaying}
+            debtJustPaidOff={debtJustPaidOff}
+            elapsedMonths={elapsedMonths}
+            simulationControls={
+              <div className="flex flex-wrap items-center gap-2" data-testid="simulation-card-controls">
+                <Button
+                  size="sm"
+                  variant={isPlaying ? "default" : "outline"}
+                  onClick={handleToggleSimulation}
+                  disabled={!isPlaying && elapsedMonths >= 120}
+                  className="gap-1.5 text-white border-0"
+                  style={isPlaying ? undefined : { background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
+                  data-testid="button-simulate"
                 >
-                  Month {Math.ceil(elapsedMonths)}
-                </Badge>
-              )}
-            </div>
-          }
-        />
+                  {isPlaying ? <Pause className="h-4 w-4" /> : <FastForward className="h-4 w-4" />}
+                  <span>
+                    {isPlaying ? "Pause" : elapsedMonths >= 120 ? "Simulation Complete" : "Simulate"}
+                  </span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleReset}
+                  className="gap-1.5"
+                  data-testid="button-reset-simulation"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Reset</span>
+                </Button>
+                {elapsedMonths > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
+                    data-testid="badge-simulation-month"
+                    aria-live="polite"
+                  >
+                    Month {Math.ceil(elapsedMonths)}
+                  </Badge>
+                )}
+              </div>
+            }
+          />
+
+          {/* Collapsible How It Works & Assumptions Card */}
+          <section
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+            data-testid="card-simulation-assumptions"
+          >
+            <button
+              type="button"
+              onClick={() => setAssumptionsOpen((prev) => !prev)}
+              aria-expanded={assumptionsOpen}
+              aria-controls="liquid-ledger-assumptions-content"
+              className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
+              data-testid="button-toggle-assumptions"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Info className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    How Liquid Ledger Works &amp; Assumptions
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Data sources, aggregate rates, and simulation rules
+                  </p>
+                </div>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-200 ${
+                  assumptionsOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {assumptionsOpen && (
+              <div
+                id="liquid-ledger-assumptions-content"
+                className="border-t border-slate-200/80 dark:border-slate-800 px-5 py-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 space-y-4"
+                data-testid="content-simulation-assumptions"
+              >
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                      Starting Data
+                    </h3>
+                    <ul className="space-y-1.5 list-disc pl-4 leading-relaxed">
+                      <li>
+                        <strong>Assets &amp; Liabilities:</strong> Combined totals of your recorded assets and liabilities.
+                      </li>
+                      <li>
+                        <strong>Income &amp; Expenses:</strong> Derived from your transaction monthly averages (top income categories plus Other Income).
+                      </li>
+                      <li>
+                        <strong>Debt Payments:</strong> Starts as the sum of recorded minimum payments across your liabilities.
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                      Aggregate Rates
+                    </h3>
+                    <ul className="space-y-1.5 list-disc pl-4 leading-relaxed">
+                      <li>
+                        <strong>Assets Yield:</strong> Uses a balance-weighted average of recorded asset rates applied monthly to the combined Assets balance, rather than per-account compounding.
+                      </li>
+                      <li>
+                        <strong>Liabilities APR:</strong> Uses a balance-weighted average APR accruing monthly interest on the combined Liabilities balance.
+                      </li>
+                      <li>
+                        <strong>Missing Rates:</strong> Accounts without a recorded rate are excluded from the weighted average rather than treated as 0%. If no rates exist, the rate starts at 0.00%.
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                      Simulation Rules
+                    </h3>
+                    <ul className="space-y-1.5 list-disc pl-4 leading-relaxed">
+                      <li>
+                        <strong>Cash Flow &amp; Deficit:</strong> Earned income plus asset yield covers expenses and debt payments first. Surplus grows Assets; any shortfall drains Assets (down to $0).
+                      </li>
+                      <li>
+                        <strong>Debt Payoff &amp; Horizon:</strong> Debt payments stop once Liabilities reach $0, redirecting cash flow to Assets. Playback runs up to 120 months (10 years).
+                      </li>
+                      <li>
+                        <strong>Local Sandbox:</strong> Adjustments in Simulation Controls stay local to this page and never change your saved accounts.
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* Collapsible Local Simulation Controls Panel */}
         {controlsOpen && (
