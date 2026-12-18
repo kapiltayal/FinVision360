@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Droplets,
-  Play,
   Pause,
   FastForward,
   RotateCcw,
@@ -183,23 +182,19 @@ export default function LiquidLedgerPage() {
     [liveBaseline, debtJustPaidOff],
   );
 
-  const handleTogglePlay = useCallback(() => {
-    setTargetMonths(null);
+  const handleToggleSimulation = useCallback(() => {
     setHasLocalEdits(true);
-    setIsPlaying((prev) => {
-      const next = !prev;
-      if (next) liquidAudio.playPour();
-      else liquidAudio.playBubble();
-      return next;
-    });
-  }, []);
-
-  const handleSimulateOneYear = useCallback(() => {
-    setHasLocalEdits(true);
-    setTargetMonths(Math.floor(elapsedMonths) + 12);
+    if (isPlaying) {
+      setIsPlaying(false);
+      liquidAudio.playBubble();
+      return;
+    }
+    if (targetMonths === null) {
+      setTargetMonths(120);
+    }
     setIsPlaying(true);
     liquidAudio.playPour();
-  }, [elapsedMonths]);
+  }, [isPlaying, targetMonths]);
 
   const handleReset = useCallback(() => {
     setIsPlaying(false);
@@ -392,22 +387,16 @@ export default function LiquidLedgerPage() {
               <Button
                 size="sm"
                 variant={isPlaying ? "default" : "outline"}
-                onClick={handleTogglePlay}
-                className="gap-1.5"
-                data-testid="button-play-pause"
-              >
-                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                <span>{isPlaying ? "Pause" : "Play"}</span>
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSimulateOneYear}
+                onClick={handleToggleSimulation}
+                disabled={!isPlaying && elapsedMonths >= 120}
                 className="gap-1.5 text-white border-0"
-                style={{ background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
-                data-testid="button-simulate-1-year"
+                style={isPlaying ? undefined : { background: "linear-gradient(135deg, #0284c7 0%, #0ea5e9 60%, #14b8a6 100%)" }}
+                data-testid="button-simulate"
               >
-                <FastForward className="h-4 w-4" />
-                <span>Simulate 1 Year</span>
+                {isPlaying ? <Pause className="h-4 w-4" /> : <FastForward className="h-4 w-4" />}
+                <span>
+                  {isPlaying ? "Pause" : elapsedMonths >= 120 ? "Simulation Complete" : "Simulate"}
+                </span>
               </Button>
               <Button
                 size="sm"
@@ -419,14 +408,14 @@ export default function LiquidLedgerPage() {
                 <RotateCcw className="h-4 w-4" />
                 <span>Reset</span>
               </Button>
-              {isPlaying && (
+              {elapsedMonths > 0 && (
                 <Badge
                   variant="secondary"
                   className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
                   data-testid="badge-simulation-month"
                   aria-live="polite"
                 >
-                  Month {Math.max(1, Math.ceil(elapsedMonths))}
+                  Month {Math.ceil(elapsedMonths)}
                 </Badge>
               )}
             </div>
