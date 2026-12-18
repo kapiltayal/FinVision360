@@ -1598,7 +1598,7 @@ export function LiquidLedgerCanvas({
           />
 
           {/* Funnel readout overlay */}
-          <g transform={`translate(${FUNNEL_CX}, 190)`}>
+          <g transform={`translate(${FUNNEL_CX}, 170)`}>
             <rect
               x="-66"
               y="-18"
