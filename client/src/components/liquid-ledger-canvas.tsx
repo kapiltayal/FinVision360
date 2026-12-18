@@ -428,6 +428,9 @@ export function LiquidLedgerCanvas({
   const expWaveAmp = state.cumulativeExpenses > 0 ? (isSimulating ? 2.4 : 1.4) : 0;
   const funnelWaveAmp = metrics.totalInflow > 0 ? (isSimulating ? 2.4 : 1.4) : 0.6;
 
+  const dashFlowForward = -(phase * 22);
+  const dashFlowReverse = phase * 22;
+
   // Income overhead rectangular nozzles positioned cleanly across funnel opening
   const streamCount = Math.max(state.incomeStreams.length, 1);
   const incomePositions = state.incomeStreams.map((stream, index) => {
@@ -445,7 +448,7 @@ export function LiquidLedgerCanvas({
   const expensesPipePath = `M ${FUNNEL_CX - FUNNEL_NECK_HALF_W} 238 L ${EXP_CX} 238 L ${EXP_CX} 436`;
   const debtPipePath = `M ${FUNNEL_CX + FUNNEL_NECK_HALF_W} 238 L ${LIAB_CX} 238 L ${LIAB_CX} 302`;
   const savingsPipePath = metrics.isDeficit
-    ? `M ${FUNNEL_CX} ${Math.min(assetsSurfaceY + 26, TANK_BOTTOM_Y - 12)} L ${FUNNEL_CX} ${FUNNEL_MANIFOLD_BOTTOM_Y}`
+    ? `M ${FUNNEL_CX} ${FUNNEL_MANIFOLD_BOTTOM_Y} L ${FUNNEL_CX} ${Math.min(assetsSurfaceY + 26, TANK_BOTTOM_Y - 12)}`
     : `M ${FUNNEL_CX} ${FUNNEL_MANIFOLD_BOTTOM_Y} L ${FUNNEL_CX} 302`;
 
   const activeTooltip = hoveredId ? hoverMap[hoveredId] : null;
@@ -521,23 +524,6 @@ export function LiquidLedgerCanvas({
           <filter id="hover-highlight" x="-15%" y="-15%" width="130%" height="130%">
             <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#0284c7" floodOpacity="0.35" />
           </filter>
-
-          {/* Directional arrows for liquid moving through each pipe */}
-          <marker id="arrow-asset-flow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill="#bae6fd" />
-          </marker>
-          <marker id="arrow-expense-flow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill="#fef3c7" />
-          </marker>
-          <marker id="arrow-debt-flow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e0e7ff" />
-          </marker>
-          <marker id="arrow-savings-flow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill="#d1fae5" />
-          </marker>
-          <marker id="arrow-deficit-flow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill="#fee2e2" />
-          </marker>
 
           {/* Institutional Glass Wall Gradients */}
           <linearGradient id="arch-glass-bg" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -667,7 +653,8 @@ export function LiquidLedgerCanvas({
                 stroke="#bae6fd"
                 strokeWidth={Math.max(metrics.pipeWidths.assetFeedback * 0.4, 2.5)}
                 strokeLinejoin="miter"
-                markerEnd="url(#arrow-asset-flow)"
+                strokeDasharray="9 14"
+                strokeDashoffset={dashFlowForward}
               />
             </>
           ) : (
@@ -757,7 +744,8 @@ export function LiquidLedgerCanvas({
                 stroke="#fef3c7"
                 strokeWidth={Math.max(metrics.pipeWidths.expenses * 0.38, 2.5)}
                 strokeLinejoin="miter"
-                markerEnd="url(#arrow-expense-flow)"
+                strokeDasharray="9 14"
+                strokeDashoffset={dashFlowForward}
               />
             </>
           )}
@@ -839,7 +827,8 @@ export function LiquidLedgerCanvas({
                 stroke="#e0e7ff"
                 strokeWidth={Math.max(metrics.pipeWidths.debtPayment * 0.38, 2.5)}
                 strokeLinejoin="miter"
-                markerEnd="url(#arrow-debt-flow)"
+                strokeDasharray="9 14"
+                strokeDashoffset={dashFlowForward}
               />
             </>
           ) : (
@@ -940,7 +929,8 @@ export function LiquidLedgerCanvas({
                 fill="none"
                 stroke="#fee2e2"
                 strokeWidth={Math.max(metrics.pipeWidths.deficitSiphon * 0.38, 2.5)}
-                markerEnd="url(#arrow-deficit-flow)"
+                strokeDasharray="8 13"
+                strokeDashoffset={dashFlowReverse}
               />
               <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
               <g transform={`translate(${FUNNEL_CX + 20}, 268)`}>
@@ -976,7 +966,8 @@ export function LiquidLedgerCanvas({
                 fill="none"
                 stroke="#d1fae5"
                 strokeWidth={Math.max(metrics.pipeWidths.netSavings * 0.38, 2.5)}
-                markerEnd="url(#arrow-savings-flow)"
+                strokeDasharray="8 13"
+                strokeDashoffset={dashFlowForward}
               />
               <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
               <PipeFlange x={FUNNEL_CX} y={302} width={24} horizontal={true} />
