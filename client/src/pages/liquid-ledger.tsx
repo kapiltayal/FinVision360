@@ -110,6 +110,7 @@ export default function LiquidLedgerPage() {
   const [musicOn, setMusicOn] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [debtJustPaidOff, setDebtJustPaidOff] = useState(false);
+  const [assetsDepletedStop, setAssetsDepletedStop] = useState(false);
 
   // Keep tank scale stable during an active time-lapse so level movement is unmistakable
   const fixedCapacityRef = useRef<number | undefined>(undefined);
@@ -163,6 +164,10 @@ export default function LiquidLedgerPage() {
               setDebtJustPaidOff(true);
               liquidAudio.playCelebrationChime();
             }
+            if (res.insufficientFundsStop) {
+              setAssetsDepletedStop(true);
+              liquidAudio.playDrain();
+            }
             return res.nextState;
           });
           setIsPlaying(false);
@@ -176,6 +181,11 @@ export default function LiquidLedgerPage() {
           if (res.debtPaidOffNow) {
             setDebtJustPaidOff(true);
             liquidAudio.playCelebrationChime();
+          }
+          if (res.insufficientFundsStop) {
+            setAssetsDepletedStop(true);
+            setIsPlaying(false);
+            liquidAudio.playDrain();
           }
           return res.nextState;
         });
@@ -223,10 +233,16 @@ export default function LiquidLedgerPage() {
         } else if (sound === "bubble") {
           liquidAudio.playBubble();
         }
+        if (assetsDepletedStop) {
+          const nextMetrics = computeFlowMetrics(next, fixedCapacityRef.current);
+          if (next.assets > 0 || !nextMetrics.isDeficit) {
+            setAssetsDepletedStop(false);
+          }
+        }
         return next;
       });
     },
-    [liveBaseline, debtJustPaidOff],
+    [liveBaseline, debtJustPaidOff, assetsDepletedStop],
   );
 
   const handleToggleSimulation = useCallback(() => {
@@ -236,12 +252,18 @@ export default function LiquidLedgerPage() {
       liquidAudio.playBubble();
       return;
     }
+    if (activeState.assets <= 0 && metrics.isDeficit) {
+      setAssetsDepletedStop(true);
+      liquidAudio.playDrain();
+      return;
+    }
+    setAssetsDepletedStop(false);
     if (targetMonths === null) {
       setTargetMonths(120);
     }
     setIsPlaying(true);
     liquidAudio.playPour();
-  }, [isPlaying, targetMonths]);
+  }, [isPlaying, targetMonths, activeState.assets, metrics.isDeficit]);
 
   const handleReset = useCallback(() => {
     setIsPlaying(false);
@@ -249,6 +271,7 @@ export default function LiquidLedgerPage() {
     setElapsedMonths(0);
     setHasLocalEdits(false);
     setDebtJustPaidOff(false);
+    setAssetsDepletedStop(false);
     setSimState(liveBaseline);
     const peak = Math.max(liveBaseline.assets, liveBaseline.liabilities, 10000);
     fixedCapacityRef.current = computeNiceScaleMax(peak);
@@ -407,8 +430,33 @@ export default function LiquidLedgerPage() {
         </div>
       )}
 
+      {/* Assets Depleted / Insufficient Cash Flow Warning Banner */}
+      {assetsDepletedStop && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-300/80 bg-rose-50/95 dark:border-rose-800/70 dark:bg-rose-950/60 px-4 py-3 text-xs sm:text-sm text-rose-900 dark:text-rose-200 shadow-sm"
+          data-testid="banner-assets-depleted"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span>
+              <strong>Simulation Stopped — Assets Depleted:</strong> Your Assets tank has reached $0 and monthly cash flow is not sufficient to cover expenses and debt payments
+              {metrics.isDeficit ? ` (${formatCurrency(metrics.deficitDrawdown)}/mo shortfall)` : ""}. Adjust income, expenses, or debt payments in Simulation Controls, or reset to continue.
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setAssetsDepletedStop(false)}
+            className="text-rose-700 dark:text-rose-300 shrink-0"
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+
       {/* Deficit Warning Banner */}
-      {metrics.isDeficit && (
+      {metrics.isDeficit && !assetsDepletedStop && (
         <div
           className="flex items-center gap-2.5 rounded-2xl border border-amber-300/70 bg-amber-50/90 dark:border-amber-700/60 dark:bg-amber-950/40 px-4 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
           data-testid="banner-deficit"
@@ -548,7 +596,7 @@ export default function LiquidLedgerPage() {
                     </h3>
                     <ul className="space-y-1.5 list-disc pl-4 leading-relaxed">
                       <li>
-                        <strong>Cash Flow &amp; Deficit:</strong> Earned income plus asset yield covers expenses and debt payments first. Surplus grows Assets; any shortfall drains Assets (down to $0).
+                        <strong>Cash Flow &amp; Deficit:</strong> Earned income plus asset yield covers expenses and debt payments first. Surplus grows Assets; any shortfall drains Assets. If Assets reach $0 while cash flow cannot cover expenses and debt, the simulation stops with a warning.
                       </li>
                       <li>
                         <strong>Debt Payoff &amp; Horizon:</strong> Debt payments stop once Liabilities reach $0, redirecting cash flow to Assets. Playback runs up to 120 months (10 years).

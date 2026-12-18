@@ -385,6 +385,7 @@ export type SimulationStepResult = {
   nextState: LiquidLedgerState;
   debtPaidOffNow: boolean;
   assetsDepletedNow: boolean;
+  insufficientFundsStop: boolean;
 };
 
 /**
@@ -395,7 +396,12 @@ export function stepSimulationMonth(
   deltaMonths: number,
 ): SimulationStepResult {
   if (deltaMonths <= 0) {
-    return { nextState: state, debtPaidOffNow: false, assetsDepletedNow: false };
+    return {
+      nextState: state,
+      debtPaidOffNow: false,
+      assetsDepletedNow: false,
+      insufficientFundsStop: false,
+    };
   }
 
   const prevLiabilities = state.liabilities;
@@ -433,11 +439,15 @@ export function stepSimulationMonth(
   const inflowThisStep = totalInflow * deltaMonths;
   const netDeltaAssets = inflowThisStep - expensesThisStep - actualDebtPayment;
 
-  const nextAssets = Math.max(0, state.assets + netDeltaAssets);
+  const hasShortfall = netDeltaAssets < 0;
+  const nextAssetsRaw = state.assets + netDeltaAssets;
+  const nextAssets =
+    nextAssetsRaw <= 0 || (hasShortfall && nextAssetsRaw < 0.5) ? 0 : nextAssetsRaw;
   const nextCumulativeExpenses = state.cumulativeExpenses + expensesThisStep;
 
   const debtPaidOffNow = prevLiabilities > 0 && nextLiabilities === 0;
   const assetsDepletedNow = prevAssets > 0 && nextAssets === 0;
+  const insufficientFundsStop = nextAssets === 0 && hasShortfall;
 
   return {
     nextState: {
@@ -448,5 +458,6 @@ export function stepSimulationMonth(
     },
     debtPaidOffNow,
     assetsDepletedNow,
+    insufficientFundsStop,
   };
 }
