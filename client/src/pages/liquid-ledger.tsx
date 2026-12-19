@@ -478,6 +478,7 @@ export default function LiquidLedgerPage() {
             state={activeState}
             metrics={metrics}
             isSimulating={isPlaying}
+            flowStopped={assetsDepletedStop}
             debtJustPaidOff={debtJustPaidOff}
             elapsedMonths={elapsedMonths}
             simulationControls={

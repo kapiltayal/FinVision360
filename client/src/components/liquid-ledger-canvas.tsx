@@ -24,6 +24,7 @@ type LiquidLedgerCanvasProps = {
   state: LiquidLedgerState;
   metrics: FlowMetrics;
   isSimulating: boolean;
+  flowStopped: boolean;
   debtJustPaidOff: boolean;
   elapsedMonths: number;
   simulationControls: ReactNode;
@@ -356,6 +357,7 @@ export function LiquidLedgerCanvas({
   state,
   metrics,
   isSimulating,
+  flowStopped,
   debtJustPaidOff,
   elapsedMonths,
   simulationControls,
@@ -1025,7 +1027,7 @@ export function LiquidLedgerCanvas({
             strokeLinejoin="miter"
             strokeLinecap="butt"
           />
-          {metrics.monthlyExpenses > 0 && (
+          {metrics.monthlyExpenses > 0 && !flowStopped && (
             <>
               <path
                 d={expensesPipePath}
@@ -1053,15 +1055,17 @@ export function LiquidLedgerCanvas({
           <PipeFlange x={EXP_CX} y={436} width={24} horizontal={true} />
 
           {/* Pouring / dripping fluid from pipe mouth into Expenses Bucket */}
-          <LiquidDripStream
-            x={EXP_CX}
-            startY={439}
-            endY={Math.min(expSurfaceY + 2, EXP_BOTTOM_Y - 6)}
-            width={metrics.pipeWidths.expenses}
-            color="#d97706"
-            highlightColor="#fef3c7"
-            phase={phase + 0.5}
-          />
+          {!flowStopped && (
+            <LiquidDripStream
+              x={EXP_CX}
+              startY={439}
+              endY={Math.min(expSurfaceY + 2, EXP_BOTTOM_Y - 6)}
+              width={metrics.pipeWidths.expenses}
+              color="#d97706"
+              highlightColor="#fef3c7"
+              phase={phase + 0.5}
+            />
+          )}
 
           {/* Technical callout */}
           <g transform="translate(154, 256)">
@@ -1108,7 +1112,7 @@ export function LiquidLedgerCanvas({
             strokeLinejoin="miter"
             strokeLinecap="butt"
           />
-          {metrics.effectiveDebtPayment > 0 ? (
+          {metrics.effectiveDebtPayment > 0 && !flowStopped ? (
             <>
               <path
                 d={debtPipePath}
@@ -1144,15 +1148,17 @@ export function LiquidLedgerCanvas({
           <PipeFlange x={LIAB_CX} y={302} width={24} horizontal={true} />
 
           {/* Pouring / dripping fluid from pipe mouth into Liabilities Tank */}
-          <LiquidDripStream
-            x={LIAB_CX}
-            startY={305}
-            endY={Math.min(liabSurfaceY + 2, TANK_BOTTOM_Y - 6)}
-            width={metrics.pipeWidths.debtPayment}
-            color="#4f46e5"
-            highlightColor="#e0e7ff"
-            phase={phase + 1.1}
-          />
+          {!flowStopped && (
+            <LiquidDripStream
+              x={LIAB_CX}
+              startY={305}
+              endY={Math.min(liabSurfaceY + 2, TANK_BOTTOM_Y - 6)}
+              width={metrics.pipeWidths.debtPayment}
+              color="#4f46e5"
+              highlightColor="#e0e7ff"
+              phase={phase + 1.1}
+            />
+          )}
 
           {/* Technical callout */}
           <g transform="translate(618, 188)">
@@ -1212,7 +1218,12 @@ export function LiquidLedgerCanvas({
             strokeLinecap="butt"
           />
 
-          {metrics.isDeficit ? (
+          {flowStopped ? (
+            <>
+              <PipeFlange x={FUNNEL_CX} y={FUNNEL_MANIFOLD_BOTTOM_Y} width={24} horizontal={true} />
+              <PipeFlange x={FUNNEL_CX} y={302} width={24} horizontal={true} />
+            </>
+          ) : metrics.isDeficit ? (
             <>
               <path
                 d={savingsPipePath}
