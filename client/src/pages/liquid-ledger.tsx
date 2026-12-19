@@ -473,6 +473,8 @@ export default function LiquidLedgerPage() {
         <div className="space-y-4 min-w-0">
           {/* 2.5D/3D Fluid Visualization */}
           <LiquidLedgerCanvas
+            assets={assets}
+            liabilities={liabilities}
             state={activeState}
             metrics={metrics}
             isSimulating={isPlaying}

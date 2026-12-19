@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatCurrency } from "@/lib/format";
+import type { Asset, Liability } from "@shared/schema";
 import {
   formatScaleTick,
   type FlowMetrics,
@@ -18,6 +19,8 @@ export type HoverElementInfo = {
 };
 
 type LiquidLedgerCanvasProps = {
+  assets: Asset[];
+  liabilities: Liability[];
   state: LiquidLedgerState;
   metrics: FlowMetrics;
   isSimulating: boolean;
@@ -234,7 +237,83 @@ function PipeFlange({ x, y, width, horizontal = true }: { x: number; y: number; 
   );
 }
 
+type TankBubbleDatum = {
+  id: string;
+  name: string;
+  amount: number;
+  category: string;
+  institution?: string | null;
+  interestRate?: string | null;
+  minimumPayment?: string | null;
+  groupedCount?: number;
+};
+
+type TankBubblePosition = TankBubbleDatum & {
+  cx: number;
+  cy: number;
+  radius: number;
+};
+
+function parseRecordAmount(value: string | null | undefined): number {
+  const parsed = Number.parseFloat(value ?? "0");
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function layoutTankBubbles(
+  records: TankBubbleDatum[],
+  centerX: number,
+  surfaceY: number,
+): TankBubblePosition[] {
+  const positiveRecords = records
+    .filter((record) => Number.isFinite(record.amount) && record.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  if (positiveRecords.length === 0) return [];
+
+  const maxAmount = Math.max(...positiveRecords.map((record) => record.amount), 1);
+  const liquidDepth = Math.max(0, TANK_BOTTOM_Y - surfaceY);
+  const rowCapacity = Math.max(1, Math.min(5, Math.ceil(liquidDepth / 70)));
+  const maxBubbles = rowCapacity * 3;
+  const visibleCount =
+    positiveRecords.length > maxBubbles ? Math.max(1, maxBubbles - 1) : positiveRecords.length;
+  const visible = positiveRecords.slice(0, visibleCount);
+  const remaining = positiveRecords.slice(visibleCount);
+
+  if (remaining.length > 0) {
+    visible.push({
+      id: "other",
+      name: `Other (${remaining.length} more)`,
+      amount: remaining.reduce((sum, record) => sum + record.amount, 0),
+      category: "Grouped accounts",
+      groupedCount: remaining.length,
+    });
+  }
+
+  const rowCount = Math.ceil(visible.length / 3);
+  const innerTopY = surfaceY + 28;
+  const innerBottomY = TANK_BOTTOM_Y - 30;
+  const rowGap = rowCount > 1 && innerBottomY > innerTopY
+    ? (innerBottomY - innerTopY) / (rowCount - 1)
+    : 0;
+  const maxRadius = rowCount > 1 ? Math.min(23, Math.max(7, (rowGap - 8) / 2)) : 23;
+
+  return visible.map((record, index) => {
+    const row = Math.floor(index / 3);
+    const rowStart = row * 3;
+    const itemsInRow = Math.min(3, visible.length - rowStart);
+    const column = index - rowStart;
+    const cx = centerX + (column - (itemsInRow - 1) / 2) * 64;
+    const cy =
+      rowCount > 1 && innerBottomY > innerTopY
+        ? innerTopY + row * rowGap
+        : Math.min(innerBottomY, Math.max(TANK_TOP_Y + 30, (surfaceY + TANK_BOTTOM_Y) / 2));
+    const radius = Math.max(7, Math.min(maxRadius, maxRadius * Math.sqrt(record.amount / maxAmount)));
+    return { ...record, cx, cy, radius };
+  });
+}
+
 export function LiquidLedgerCanvas({
+  assets,
+  liabilities,
   state,
   metrics,
   isSimulating,
@@ -264,6 +343,39 @@ export function LiquidLedgerCanvas({
   }, [isSimulating]);
 
   const totalBalanceVolume = Math.max(state.assets + state.liabilities, 1);
+
+  // Exact graduated linear surface Y for Assets & Liabilities (shared scale!)
+  const assetsFluidPx = state.assets > 0 ? Math.max(3, metrics.assetsFillRatio * TANK_H) : 0;
+  const assetsSurfaceY = TANK_BOTTOM_Y - assetsFluidPx;
+
+  const liabFluidPx = state.liabilities > 0 ? Math.max(3, metrics.liabilitiesFillRatio * TANK_H) : 0;
+  const liabSurfaceY = TANK_BOTTOM_Y - liabFluidPx;
+
+  const assetBubbleRecords: TankBubbleDatum[] = assets.map((asset) => ({
+    id: String(asset.id),
+    name: asset.name,
+    amount: parseRecordAmount(asset.value),
+    category: asset.category,
+    institution: asset.institution,
+    interestRate: asset.interestRate,
+  }));
+  const liabilityBubbleRecords: TankBubbleDatum[] = liabilities.map((liability) => ({
+    id: String(liability.id),
+    name: liability.name,
+    amount: parseRecordAmount(liability.balance),
+    category: liability.category,
+    institution: liability.institution,
+    interestRate: liability.interestRate,
+    minimumPayment: liability.minimumPayment,
+  }));
+  const assetBubbles = useMemo(
+    () => layoutTankBubbles(assetBubbleRecords, ASSETS_CX, assetsSurfaceY),
+    [assets, state.assets, assetsSurfaceY],
+  );
+  const liabilityBubbles = useMemo(
+    () => layoutTankBubbles(liabilityBubbleRecords, LIAB_CX, liabSurfaceY),
+    [liabilities, state.liabilities, liabSurfaceY],
+  );
 
   const hoverMap = useMemo<Record<string, HoverElementInfo>>(() => {
     const map: Record<string, HoverElementInfo> = {
@@ -383,8 +495,60 @@ export function LiquidLedgerCanvas({
       };
     }
 
+    for (const asset of assets) {
+      const amount = parseRecordAmount(asset.value);
+      if (amount <= 0) continue;
+      map[`asset-bubble-${asset.id}`] = {
+        id: `asset-bubble-${asset.id}`,
+        name: asset.name,
+        amount,
+        percentage: (amount / Math.max(1, assets.reduce((sum, item) => sum + parseRecordAmount(item.value), 0))) * 100,
+        percentageLabel: "of recorded assets",
+        accentColor: "#0284c7",
+        detail: `Category: ${asset.category}${asset.institution ? ` · ${asset.institution}` : ""}${asset.interestRate != null ? ` · Rate: ${Number(asset.interestRate).toFixed(2)}%` : " · Rate not recorded"}`,
+      };
+    }
+    if (assetBubbles.some((bubble) => bubble.id === "other")) {
+      const grouped = assetBubbles.find((bubble) => bubble.id === "other")!;
+      map["asset-bubble-other"] = {
+        id: "asset-bubble-other",
+        name: grouped.name,
+        amount: grouped.amount,
+        percentage: (grouped.amount / Math.max(1, assets.reduce((sum, item) => sum + parseRecordAmount(item.value), 0))) * 100,
+        percentageLabel: "of recorded assets",
+        accentColor: "#0284c7",
+        detail: `Includes ${grouped.groupedCount} smaller asset records grouped to keep the tank readable.`,
+      };
+    }
+
+    for (const liability of liabilities) {
+      const amount = parseRecordAmount(liability.balance);
+      if (amount <= 0) continue;
+      map[`liability-bubble-${liability.id}`] = {
+        id: `liability-bubble-${liability.id}`,
+        name: liability.name,
+        amount,
+        percentage: (amount / Math.max(1, liabilities.reduce((sum, item) => sum + parseRecordAmount(item.balance), 0))) * 100,
+        percentageLabel: "of recorded liabilities",
+        accentColor: "#e11d48",
+        detail: `Category: ${liability.category}${liability.institution ? ` · ${liability.institution}` : ""}${liability.interestRate != null ? ` · APR: ${Number(liability.interestRate).toFixed(2)}%` : " · APR not recorded"} · Minimum payment: ${formatCurrency(parseRecordAmount(liability.minimumPayment))}/mo`,
+      };
+    }
+    if (liabilityBubbles.some((bubble) => bubble.id === "other")) {
+      const grouped = liabilityBubbles.find((bubble) => bubble.id === "other")!;
+      map["liability-bubble-other"] = {
+        id: "liability-bubble-other",
+        name: grouped.name,
+        amount: grouped.amount,
+        percentage: (grouped.amount / Math.max(1, liabilities.reduce((sum, item) => sum + parseRecordAmount(item.balance), 0))) * 100,
+        percentageLabel: "of recorded liabilities",
+        accentColor: "#e11d48",
+        detail: `Includes ${grouped.groupedCount} smaller liability records grouped to keep the tank readable.`,
+      };
+    }
+
     return map;
-  }, [state, metrics, totalBalanceVolume, elapsedMonths]);
+  }, [state, metrics, totalBalanceVolume, elapsedMonths, assets, liabilities, assetBubbles, liabilityBubbles]);
 
   const handlePointerMove = (e: React.MouseEvent<SVGElement>) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -407,13 +571,6 @@ export function LiquidLedgerCanvas({
     tabIndex: 0,
     style: { cursor: "pointer", outline: "none" } as React.CSSProperties,
   });
-
-  // Exact graduated linear surface Y for Assets & Liabilities (shared scale!)
-  const assetsFluidPx = state.assets > 0 ? Math.max(3, metrics.assetsFillRatio * TANK_H) : 0;
-  const assetsSurfaceY = TANK_BOTTOM_Y - assetsFluidPx;
-
-  const liabFluidPx = state.liabilities > 0 ? Math.max(3, metrics.liabilitiesFillRatio * TANK_H) : 0;
-  const liabSurfaceY = TANK_BOTTOM_Y - liabFluidPx;
 
   const expFluidPx =
     state.cumulativeExpenses > 0 ? Math.max(4, metrics.expensesBucketFillRatio * EXP_H) : 0;
@@ -476,6 +633,52 @@ export function LiquidLedgerCanvas({
 
   const isHighlighted = (id: string) => hoveredId === id;
   const dimOpacity = (id: string) => (hoveredId && hoveredId !== id ? 0.55 : 1);
+  const renderTankBubbles = (
+    bubbles: TankBubblePosition[],
+    kind: "asset" | "liability",
+    clipPath: string,
+  ) => {
+    const accent = kind === "asset" ? "#38bdf8" : "#fb7185";
+    return (
+      <g clipPath={`url(#${clipPath})`} data-testid={`${kind}-account-bubbles`}>
+        {bubbles.map((bubble, index) => {
+          const id = `${kind}-bubble-${bubble.id}`;
+          const y = bubble.cy + Math.sin(phase * 0.9 + index * 1.7) * 3.5;
+          const highlighted = isHighlighted(id);
+          return (
+            <g
+              key={bubble.id}
+              {...bindHover(id)}
+              role="img"
+              aria-label={`${bubble.name}, ${formatCurrency(bubble.amount)}`}
+              opacity={dimOpacity(id)}
+              filter={highlighted ? "url(#hover-highlight)" : undefined}
+              data-testid={`bubble-${kind}-${bubble.id}`}
+            >
+              <circle
+                cx={bubble.cx}
+                cy={y}
+                r={bubble.radius}
+                fill={accent}
+                fillOpacity={highlighted ? 0.48 : 0.28}
+                stroke={kind === "asset" ? "#e0f2fe" : "#ffe4e6"}
+                strokeOpacity={0.9}
+                strokeWidth={highlighted ? 2 : 1.2}
+              />
+              <circle
+                cx={bubble.cx - bubble.radius * 0.32}
+                cy={y - bubble.radius * 0.34}
+                r={Math.max(1.5, bubble.radius * 0.2)}
+                fill="#ffffff"
+                fillOpacity={0.78}
+                pointerEvents="none"
+              />
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
 
   return (
     <div
@@ -1492,6 +1695,10 @@ export function LiquidLedgerCanvas({
             </text>
           </g>
         </g>
+
+        {state.assets > 0 && renderTankBubbles(assetBubbles, "asset", "assets-rect-clip")}
+        {state.liabilities > 0 &&
+          renderTankBubbles(liabilityBubbles, "liability", "liab-rect-clip")}
 
         {/* ============================================================ */}
         {/* 8. INCOME OVERHEAD RECTANGULAR PIPES + DRIPPING STREAMS      */}
