@@ -252,6 +252,10 @@ type TankBubblePosition = TankBubbleDatum & {
   cx: number;
   cy: number;
   radius: number;
+  floatAmplitudeX: number;
+  floatAmplitudeY: number;
+  floatSpeed: number;
+  floatPhase: number;
 };
 
 function parseRecordAmount(value: string | null | undefined): number {
@@ -288,27 +292,62 @@ function layoutTankBubbles(
     });
   }
 
-  const rowCount = Math.ceil(visible.length / 3);
-  const innerTopY = surfaceY + 28;
-  const innerBottomY = TANK_BOTTOM_Y - 30;
-  const rowGap = rowCount > 1 && innerBottomY > innerTopY
-    ? (innerBottomY - innerTopY) / (rowCount - 1)
-    : 0;
-  const maxRadius = rowCount > 1 ? Math.min(23, Math.max(7, (rowGap - 8) / 2)) : 23;
+  const maxRadius = 23;
+  const placed: TankBubblePosition[] = [];
 
-  return visible.map((record, index) => {
-    const row = Math.floor(index / 3);
-    const rowStart = row * 3;
-    const itemsInRow = Math.min(3, visible.length - rowStart);
-    const column = index - rowStart;
-    const cx = centerX + (column - (itemsInRow - 1) / 2) * 64;
-    const cy =
-      rowCount > 1 && innerBottomY > innerTopY
-        ? innerTopY + row * rowGap
-        : Math.min(innerBottomY, Math.max(TANK_TOP_Y + 30, (surfaceY + TANK_BOTTOM_Y) / 2));
+  for (const record of visible) {
     const radius = Math.max(7, Math.min(maxRadius, maxRadius * Math.sqrt(record.amount / maxAmount)));
-    return { ...record, cx, cy, radius };
-  });
+    const minX = centerX - TANK_HALF_W + radius + 12;
+    const maxX = centerX + TANK_HALF_W - radius - 12;
+    const minY = Math.max(TANK_TOP_Y + radius + 12, surfaceY + radius + 20);
+    const maxY = TANK_BOTTOM_Y - radius - 18;
+    const seedText = `${centerX}:${record.id}`;
+    let seed = 2166136261;
+    for (let i = 0; i < seedText.length; i++) {
+      seed = Math.imul(seed ^ seedText.charCodeAt(i), 16777619);
+    }
+    const random = () => {
+      seed += 0x6d2b79f5;
+      let value = seed;
+      value = Math.imul(value ^ (value >>> 15), value | 1);
+      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    };
+
+    let bestPosition = {
+      cx: (minX + maxX) / 2,
+      cy: (minY + maxY) / 2,
+    };
+    let lowestOverlap = Number.POSITIVE_INFINITY;
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const candidate = {
+        cx: minX + random() * Math.max(0, maxX - minX),
+        cy: minY + random() * Math.max(0, maxY - minY),
+      };
+      let overlapScore = 0;
+      for (const other of placed) {
+        const distance = Math.hypot(candidate.cx - other.cx, candidate.cy - other.cy);
+        const clearance = radius + other.radius + 5;
+        if (distance < clearance) overlapScore += (clearance - distance) ** 2;
+      }
+      if (overlapScore < lowestOverlap) {
+        lowestOverlap = overlapScore;
+        bestPosition = candidate;
+      }
+      if (overlapScore === 0) break;
+    }
+
+    placed.push({
+      ...record,
+      ...bestPosition,
+      radius,
+      floatAmplitudeX: Math.min(7, Math.max(2, (maxX - minX) * 0.035)),
+      floatAmplitudeY: 3 + random() * 4,
+      floatSpeed: 0.55 + random() * 0.55,
+      floatPhase: random() * Math.PI * 2,
+    });
+  }
+  return placed;
 }
 
 export function LiquidLedgerCanvas({
@@ -641,9 +680,12 @@ export function LiquidLedgerCanvas({
     const accent = kind === "asset" ? "#38bdf8" : "#fb7185";
     return (
       <g clipPath={`url(#${clipPath})`} data-testid={`${kind}-account-bubbles`}>
-        {bubbles.map((bubble, index) => {
+        {bubbles.map((bubble) => {
           const id = `${kind}-bubble-${bubble.id}`;
-          const y = bubble.cy + Math.sin(phase * 0.9 + index * 1.7) * 3.5;
+          const x = bubble.cx + Math.sin(phase * bubble.floatSpeed + bubble.floatPhase) * bubble.floatAmplitudeX;
+          const y =
+            bubble.cy +
+            Math.cos(phase * bubble.floatSpeed * 0.82 + bubble.floatPhase) * bubble.floatAmplitudeY;
           const highlighted = isHighlighted(id);
           return (
             <g
@@ -656,7 +698,7 @@ export function LiquidLedgerCanvas({
               data-testid={`bubble-${kind}-${bubble.id}`}
             >
               <circle
-                cx={bubble.cx}
+                cx={x}
                 cy={y}
                 r={bubble.radius}
                 fill={accent}
@@ -666,7 +708,7 @@ export function LiquidLedgerCanvas({
                 strokeWidth={highlighted ? 2 : 1.2}
               />
               <circle
-                cx={bubble.cx - bubble.radius * 0.32}
+                cx={x - bubble.radius * 0.32}
                 cy={y - bubble.radius * 0.34}
                 r={Math.max(1.5, bubble.radius * 0.2)}
                 fill="#ffffff"
