@@ -667,8 +667,35 @@ export function LiquidLedgerCanvas({
   const activeTooltip = hoveredId ? hoverMap[hoveredId] : null;
   const containerWidth = containerRef.current?.clientWidth ?? 960;
   const containerHeight = containerRef.current?.clientHeight ?? 680;
-  const clampedTooltipX = Math.min(Math.max(tooltipPos.x + 16, 12), Math.max(12, containerWidth - 270));
-  const clampedTooltipY = Math.min(Math.max(tooltipPos.y - 24, 12), Math.max(12, containerHeight - 140));
+  const tooltipWidth = 256;
+  const containerRect = containerRef.current?.getBoundingClientRect();
+  const svgRect = containerRef.current?.querySelector("svg")?.getBoundingClientRect();
+  let clampedTooltipX = Math.min(
+    Math.max(tooltipPos.x + 16, 12),
+    Math.max(12, containerWidth - tooltipWidth - 12),
+  );
+  let clampedTooltipY = Math.min(
+    Math.max(tooltipPos.y - 24, 12),
+    Math.max(12, containerHeight - 140),
+  );
+  if (hoveredId === "liabilities-tank") {
+    const tankLeft = svgRect && containerRect
+      ? svgRect.left - containerRect.left + (LIAB_LEFT / STAGE_W) * svgRect.width
+      : (LIAB_LEFT / STAGE_W) * containerWidth;
+    if (tankLeft >= tooltipWidth + 24) {
+      clampedTooltipX = tankLeft - tooltipWidth - 12;
+    } else {
+      // On narrow screens, place the tooltip above the tank rather than over it.
+      clampedTooltipX = 12;
+      const tankTop = svgRect && containerRect
+        ? svgRect.top - containerRect.top + (TANK_TOP_Y / STAGE_W) * svgRect.width
+        : TANK_TOP_Y;
+      clampedTooltipY = Math.min(
+        Math.max(tankTop - 128, 12),
+        Math.max(12, containerHeight - 140),
+      );
+    }
+  }
 
   const isHighlighted = (id: string) => hoveredId === id;
   const dimOpacity = (id: string) => (hoveredId && hoveredId !== id ? 0.55 : 1);
