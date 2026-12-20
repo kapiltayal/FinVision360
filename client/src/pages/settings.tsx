@@ -719,7 +719,6 @@ export default function SettingsPage() {
                     data-testid="input-delete-account-confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    placeholder="DELETE"
                     autoComplete="off"
                     disabled={deleteAccountMutation.isPending}
                   />
