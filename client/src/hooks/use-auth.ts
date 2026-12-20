@@ -147,3 +147,24 @@ export function useChangePassword() {
     },
   });
 }
+
+export function useDeleteAccount() {
+  const [, setLocation] = useLocation();
+  return useMutation({
+    mutationFn: async ({ confirmation }: { confirmation: string }) => {
+      await apiRequest("DELETE", "/api/auth/user", { confirmation });
+      clearCachedToken();
+      try {
+        const sb = await getSupabase();
+        await sb.auth.signOut({ scope: "local" });
+      } catch {
+        // Remote user is already deleted; local token is cleared above.
+      }
+    },
+    onSuccess: () => {
+      queryClient.setQueryData(["/api/auth/user"], null);
+      queryClient.clear();
+      setLocation("/");
+    },
+  });
+}

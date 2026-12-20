@@ -7,16 +7,17 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useLastUpdated } from "@/hooks/use-last-updated";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import { useAuth, useChangePassword } from "@/hooks/use-auth";
+import { useAuth, useChangePassword, useDeleteAccount } from "@/hooks/use-auth";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "@shared/profile-options";
 import {
   User, Lock, Save,
   KeyRound, BadgeCheck, SlidersHorizontal, Clock, Camera, Upload, X,
+  Trash2, AlertTriangle,
 } from "lucide-react";
 
 // All preset avatars served from /public/Images/Avatars/
@@ -181,6 +182,38 @@ export default function SettingsPage() {
   });
 
   const changePasswordMutation = useChangePassword();
+  const deleteAccountMutation = useDeleteAccount();
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+
+  const handleDeleteAccountSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (deleteConfirmText.trim() !== "DELETE") return;
+    const currentUserId = user?.id;
+    deleteAccountMutation.mutate(
+      { confirmation: "DELETE" },
+      {
+        onSuccess: () => {
+          if (currentUserId) {
+            localStorage.removeItem(`avatar-${currentUserId}`);
+          }
+          setDeleteDialogOpen(false);
+          setDeleteConfirmText("");
+          toast({
+            title: "Account deleted",
+            description: "Your account and all associated data have been permanently deleted.",
+          });
+        },
+        onError: (err: any) => {
+          toast({
+            title: "Unable to delete account",
+            description: err.message || "Please try again.",
+            variant: "destructive",
+          });
+        },
+      },
+    );
+  };
 
   const handleProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -619,6 +652,104 @@ export default function SettingsPage() {
               </form>
             </CardContent>
           </Card>
+
+          {/* Delete Account */}
+          <Card className="border-destructive/40">
+            <CardHeader className="pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-md bg-destructive/10">
+                  <AlertTriangle className="h-4 w-4 text-destructive" />
+                </div>
+                <div>
+                  <CardTitle className="text-base text-destructive">Delete Account</CardTitle>
+                  <CardDescription>
+                    Permanently delete your account and all financial data stored in FinVision360
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <Separator />
+            <CardContent className="pt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-muted-foreground">
+                This action is permanent and cannot be undone. All assets, liabilities, transactions, budgets, goals, retirement plans, insurance policies, estate records, and connected bank links will be removed.
+              </p>
+              <Button
+                type="button"
+                variant="destructive"
+                className="shrink-0"
+                onClick={() => {
+                  setDeleteConfirmText("");
+                  setDeleteDialogOpen(true);
+                }}
+                data-testid="button-open-delete-account"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                Delete Account
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Dialog
+            open={deleteDialogOpen}
+            onOpenChange={(open) => {
+              if (!deleteAccountMutation.isPending) {
+                setDeleteDialogOpen(open);
+                if (!open) setDeleteConfirmText("");
+              }
+            }}
+          >
+            <DialogContent className="sm:max-w-md" data-testid="dialog-delete-account">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-destructive">
+                  <AlertTriangle className="h-5 w-5" />
+                  Delete your account?
+                </DialogTitle>
+                <DialogDescription>
+                  This will permanently delete your login credentials and all data associated with{" "}
+                  <span className="font-medium text-foreground">{user?.email || "your account"}</span>, including your assets, liabilities, transactions, budgets, goals, retirement plans, insurance policies, estate planning records, AI advisor history, and bank connections.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleDeleteAccountSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="deleteConfirmInput" className="text-sm">
+                    Type <span className="font-semibold text-foreground">DELETE</span> to confirm
+                  </Label>
+                  <Input
+                    id="deleteConfirmInput"
+                    data-testid="input-delete-account-confirm"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="DELETE"
+                    autoComplete="off"
+                    disabled={deleteAccountMutation.isPending}
+                  />
+                </div>
+                <DialogFooter className="gap-2 sm:gap-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setDeleteDialogOpen(false);
+                      setDeleteConfirmText("");
+                    }}
+                    disabled={deleteAccountMutation.isPending}
+                    data-testid="button-cancel-delete-account"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={deleteConfirmText.trim() !== "DELETE" || deleteAccountMutation.isPending}
+                    data-testid="button-confirm-delete-account"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    {deleteAccountMutation.isPending ? "Deleting..." : "Permanently Delete Account"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
 
         {/* Account Settings Tab */}

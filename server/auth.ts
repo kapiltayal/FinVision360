@@ -1,6 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { type Express, type Request, type Response, type NextFunction } from "express";
+import { pool } from "./db";
 import { storage } from "./storage";
+import { deleteUserAccount } from "./account-deletion";
+import { getPlaidClient } from "./plaid";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "@shared/profile-options";
 import { SIGNUP_DISCOVERY_SOURCES } from "@shared/signup-discovery";
 import { formatSafeApiError } from "./api-logging";
@@ -132,6 +135,45 @@ export function setupAuth(app: Express) {
 
   app.get("/api/auth/user", requireAuth, (req: any, res) => {
     res.json(req.user);
+  });
+
+  app.delete("/api/auth/user", requireAuth, async (req: any, res) => {
+    const confirmation = typeof req.body?.confirmation === "string" ? req.body.confirmation.trim() : "";
+    if (confirmation !== "DELETE") {
+      return res.status(400).json({ message: 'Please type "DELETE" to confirm account deletion.' });
+    }
+
+    const userId = req.user.id as string;
+    try {
+      const result = await deleteUserAccount({
+        pool,
+        userId,
+        deleteSupabaseUser: async (supabaseId: string) => {
+          const { error } = await supabaseAdmin.auth.admin.deleteUser(supabaseId);
+          if (error) {
+            const status = (error as { status?: number }).status;
+            const message = error.message?.toLowerCase() ?? "";
+            if (status === 404 || message.includes("user not found")) {
+              return;
+            }
+            throw error;
+          }
+        },
+        revokePlaidToken: async (accessToken: string) => {
+          const plaid = getPlaidClient();
+          await plaid.itemRemove({ access_token: accessToken });
+        },
+      });
+
+      if (!result.deleted) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error(formatSafeApiError("Account deletion", err));
+      res.status(500).json({ message: "Failed to delete account. Please try again." });
+    }
   });
 }
 
