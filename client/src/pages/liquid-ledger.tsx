@@ -17,6 +17,7 @@ import {
   ChevronDown,
   AlertTriangle,
   Info,
+  Eye,
 } from "lucide-react";
 import type { Asset, Liability } from "@shared/schema";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,14 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/format";
 import {
   buildInitialStateFromUserData,
@@ -108,6 +117,7 @@ export default function LiquidLedgerPage() {
   const [controlsOpen, setControlsOpen] = useState(true);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [disclaimersOpen, setDisclaimersOpen] = useState(false);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [debtJustPaidOff, setDebtJustPaidOff] = useState(false);
@@ -142,6 +152,47 @@ export default function LiquidLedgerPage() {
     () => computeFlowMetrics(activeState, fixedCapacityRef.current),
     [activeState],
   );
+  const snapshotBreakdown = useMemo(() => {
+    const assetRows = assets.map((asset) => ({
+      name: asset.name || asset.type || "Asset",
+      startingValue: Math.max(0, Number.parseFloat(asset.value || "0") || 0),
+    }));
+    const startingAssetsTotal = assetRows.reduce((sum, asset) => sum + asset.startingValue, 0);
+    const estimatedAssets =
+      startingAssetsTotal > 0
+        ? assetRows.map((asset) => ({
+            name: asset.name,
+            amount: (activeState.assets * asset.startingValue) / startingAssetsTotal,
+          }))
+        : [{ name: "Combined assets", amount: activeState.assets }];
+
+    const liabilityRows = liabilities.map((liability) => ({
+      name: liability.name || liability.type || "Liability",
+      startingValue: Math.max(0, Number.parseFloat(liability.balance || "0") || 0),
+    }));
+    const startingLiabilitiesTotal = liabilityRows.reduce((sum, item) => sum + item.startingValue, 0);
+    const estimatedLiabilities =
+      startingLiabilitiesTotal > 0
+        ? liabilityRows.map((item) => ({
+            name: item.name,
+            amount: (activeState.liabilities * item.startingValue) / startingLiabilitiesTotal,
+          }))
+        : [{ name: "Combined liabilities", amount: activeState.liabilities }];
+
+    const expenseCategories = (cashFlowSummary?.categories ?? [])
+      .filter((category) => category.type === "expense" && Number.isFinite(category.average) && category.average > 0)
+      .map((category) => ({ name: category.subcategory || "Other expenses", amount: category.average }));
+    const categoryExpenseTotal = expenseCategories.reduce((sum, category) => sum + category.amount, 0);
+    const expenses =
+      categoryExpenseTotal > 0
+        ? expenseCategories.map((category) => ({
+            name: category.name,
+            amount: (activeState.monthlyExpenses * category.amount) / categoryExpenseTotal,
+          }))
+        : [{ name: "Monthly expenses", amount: activeState.monthlyExpenses }];
+
+    return { assets: estimatedAssets, liabilities: estimatedLiabilities, expenses };
+  }, [assets, liabilities, activeState, cashFlowSummary]);
 
   // Smooth time-lapse animation loop (advances ~2.4 simulated months per real second)
   useEffect(() => {
@@ -509,14 +560,106 @@ export default function LiquidLedgerPage() {
                   <span>Reset</span>
                 </Button>
                 {elapsedMonths > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
-                    data-testid="badge-simulation-month"
-                    aria-live="polite"
-                  >
-                    Month {Math.ceil(elapsedMonths)}
-                  </Badge>
+                  <>
+                    <Badge
+                      variant="secondary"
+                      className="h-8 bg-sky-100 px-3 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 tabular-nums"
+                      data-testid="badge-simulation-month"
+                      aria-live="polite"
+                    >
+                      Month {Math.ceil(elapsedMonths)}
+                    </Badge>
+                    {!isPlaying && (
+                      <Dialog open={snapshotOpen} onOpenChange={setSnapshotOpen}>
+                        <DialogTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            data-testid="button-view-simulation-snapshot"
+                          >
+                            <Eye className="h-4 w-4" />
+                            <span>View current state</span>
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+                          <DialogHeader>
+                            <DialogTitle>Simulation snapshot · Month {Math.ceil(elapsedMonths)}</DialogTitle>
+                            <DialogDescription>
+                              Current simulated balances and the monthly income and expense assumptions at this point.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <section className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30">
+                              <h3 className="mb-3 text-sm font-semibold text-sky-900 dark:text-sky-200">
+                                Assets · {formatCurrency(activeState.assets)}
+                              </h3>
+                              <ul className="space-y-2 text-sm">
+                                {snapshotBreakdown.assets.map((item, index) => (
+                                  <li key={`${item.name}-${index}`} className="flex justify-between gap-3">
+                                    <span className="truncate text-muted-foreground">{item.name}</span>
+                                    <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.amount)}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                            <section className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-900 dark:bg-rose-950/30">
+                              <h3 className="mb-3 text-sm font-semibold text-rose-900 dark:text-rose-200">
+                                Liabilities · {formatCurrency(activeState.liabilities)}
+                              </h3>
+                              <ul className="space-y-2 text-sm">
+                                {snapshotBreakdown.liabilities.map((item, index) => (
+                                  <li key={`${item.name}-${index}`} className="flex justify-between gap-3">
+                                    <span className="truncate text-muted-foreground">{item.name}</span>
+                                    <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.amount)}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                            <section className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+                              <h3 className="mb-3 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                                Monthly income · {formatCurrency(metrics.totalEarnedIncome)}
+                              </h3>
+                              <ul className="space-y-2 text-sm">
+                                {activeState.incomeStreams.map((stream) => (
+                                  <li key={stream.id} className="flex justify-between gap-3">
+                                    <span className="truncate text-muted-foreground">{stream.name}</span>
+                                    <span className="shrink-0 font-medium tabular-nums">{formatCurrency(stream.monthlyAmount)}</span>
+                                  </li>
+                                ))}
+                                <li className="flex justify-between gap-3 border-t border-emerald-200 pt-2 dark:border-emerald-900">
+                                  <span className="text-muted-foreground">Asset earnings</span>
+                                  <span className="font-medium tabular-nums">{formatCurrency(metrics.monthlyAssetEarnings)}</span>
+                                </li>
+                              </ul>
+                            </section>
+                            <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900 dark:bg-amber-950/30">
+                              <h3 className="mb-3 text-sm font-semibold text-amber-900 dark:text-amber-200">
+                                Monthly expenses · {formatCurrency(activeState.monthlyExpenses)}
+                              </h3>
+                              <ul className="space-y-2 text-sm">
+                                {snapshotBreakdown.expenses.map((item, index) => (
+                                  <li key={`${item.name}-${index}`} className="flex justify-between gap-3">
+                                    <span className="truncate text-muted-foreground">{item.name}</span>
+                                    <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.amount)}</span>
+                                  </li>
+                                ))}
+                                <li className="flex justify-between gap-3 border-t border-amber-200 pt-2 dark:border-amber-900">
+                                  <span className="text-muted-foreground">Debt payment</span>
+                                  <span className="font-medium tabular-nums">
+                                    {formatCurrency(metrics.effectiveDebtPayment)}
+                                  </span>
+                                </li>
+                              </ul>
+                            </section>
+                          </div>
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            The simulation models assets and liabilities as combined balances. Their individual amounts above are estimates allocated using each account’s starting share; income streams and monthly expense categories reflect the current simulation inputs.
+                          </p>
+                        </DialogContent>
+                      </Dialog>
+                    )}
+                  </>
                 )}
               </div>
             }
