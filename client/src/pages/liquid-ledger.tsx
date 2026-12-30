@@ -107,6 +107,7 @@ export default function LiquidLedgerPage() {
   const [targetMonths, setTargetMonths] = useState<number | null>(null);
   const [controlsOpen, setControlsOpen] = useState(true);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  const [disclaimersOpen, setDisclaimersOpen] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [debtJustPaidOff, setDebtJustPaidOff] = useState(false);
@@ -610,6 +611,64 @@ export default function LiquidLedgerPage() {
                     </ul>
                   </div>
                 </div>
+              </div>
+            )}
+          </section>
+
+          {/* Collapsible Disclaimers Card */}
+          <section
+            className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+            data-testid="card-liquid-ledger-disclaimers"
+          >
+            <button
+              type="button"
+              onClick={() => setDisclaimersOpen((prev) => !prev)}
+              aria-expanded={disclaimersOpen}
+              aria-controls="liquid-ledger-disclaimers-content"
+              className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-amber-50/70 dark:hover:bg-amber-950/20"
+              data-testid="button-toggle-liquid-ledger-disclaimers"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Disclaimers
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Important information about using this simulation
+                  </p>
+                </div>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-200 ${
+                  disclaimersOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {disclaimersOpen && (
+              <div
+                id="liquid-ledger-disclaimers-content"
+                className="border-t border-amber-200/80 dark:border-amber-900/70 px-5 py-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300"
+                data-testid="content-liquid-ledger-disclaimers"
+              >
+                <ul className="space-y-2 list-disc pl-5 leading-relaxed">
+                  <li>
+                    <strong>For educational purposes only.</strong> Liquid Ledger is an illustrative tool, not financial, investment, tax, or legal advice and not a recommendation to take any action.
+                  </li>
+                  <li>
+                    <strong>Results are estimates.</strong> The simulation uses the values and assumptions shown on this page. Actual results may differ substantially because of changing income, expenses, interest rates, investment returns, inflation, fees, taxes, and other events.
+                  </li>
+                  <li>
+                    <strong>No guarantee of accuracy.</strong> The information may be incomplete or inaccurate. Review your inputs and verify important figures with their original sources before relying on them.
+                  </li>
+                  <li>
+                    <strong>Consult a qualified professional.</strong> Speak with a licensed financial advisor before making financial decisions, and consult tax or legal professionals for advice in those areas.
+                  </li>
+                  <li>
+                    <strong>Use your own judgment.</strong> Do not rely on this visualization as the sole basis for a financial decision or as a substitute for individualized professional guidance.
+                  </li>
+                </ul>
               </div>
             )}
           </section>
