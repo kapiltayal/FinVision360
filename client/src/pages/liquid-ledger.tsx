@@ -546,7 +546,13 @@ export default function LiquidLedgerPage() {
                 >
                   {isPlaying ? <Pause className="h-4 w-4" /> : <FastForward className="h-4 w-4" />}
                   <span>
-                    {isPlaying ? "Pause" : elapsedMonths >= 120 ? "Simulation Complete" : "Simulate"}
+                    {isPlaying
+                      ? "Pause"
+                      : elapsedMonths >= 120
+                        ? "Simulation Complete"
+                        : elapsedMonths > 0
+                          ? "Continue"
+                          : "Simulate"}
                   </span>
                 </Button>
                 <Button
